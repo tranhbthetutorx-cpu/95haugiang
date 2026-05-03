@@ -1,0 +1,2525 @@
+/*************** ⚡ ULTRA FAST SYSTEM LOADER V2 ***************/
+
+/**
+ * 🔥 CONFIG
+ * → dùng opensheet (FREE 100%)
+ */
+const SYS_CONFIG = {
+  SHEET_URL: "https://opensheet.elk.sh/YOUR_SHEET_ID/Data",
+  CACHE_KEY: "SYS_CACHE_V2",
+  CACHE_TIME: 5 * 60 * 1000, // 5 phút
+  MAX_ITEMS: 10000
+};
+
+/**
+ * ⚡ CHECK FREE STATUS
+ */
+function checkFreeUsage() {
+  return {
+    api: "opensheet.elk.sh",
+    cost: "FREE",
+    limit: "Không giới hạn chính thức (nhưng nên < ~50k request/ngày)",
+    storage: "Google Sheets FREE",
+    hosting: "GitHub Pages FREE",
+    warning: "Nếu traffic lớn → nên cache mạnh hơn"
+  };
+}
+
+/**
+ * ⚡ MAIN LOAD (KHÔNG ẢNH HƯỞNG CODE CŨ)
+ */
+async function SYS_LOAD_FAST() {
+  // 1. ⚡ CACHE FIRST
+  const cached = localStorage.getItem(SYS_CONFIG.CACHE_KEY);
+
+  if (cached) {
+    const parsed = JSON.parse(cached);
+    if (Date.now() - parsed.time < SYS_CONFIG.CACHE_TIME) {
+      return parsed.data; // ⚡ instant
+    }
+  }
+
+  // 2. ⚡ FETCH (FREE API)
+  const res = await fetch(SYS_CONFIG.SHEET_URL);
+  const raw = await res.json();
+
+  // 3. ⚡ LIGHT PROCESS (KHÔNG NẶNG)
+  const data = raw.slice(0, SYS_CONFIG.MAX_ITEMS).map((r, i) => ({
+    id: i,
+    name: r.name || "",
+    address: r.address || "",
+    district: r.district || "",
+    lat: +r.lat || 0,
+    lng: +r.lng || 0,
+    key: normalizeText(r.address)
+  }));
+
+  const result = { data, total: data.length };
+
+  // 4. ⚡ SAVE CACHE
+  localStorage.setItem(
+    SYS_CONFIG.CACHE_KEY,
+    JSON.stringify({ time: Date.now(), data: result })
+  );
+
+  return result;
+}
+
+/**
+ * ⚡ NORMALIZE (NHẸ & NHANH)
+ */
+function normalizeText(str) {
+  if (!str) return "";
+  return str
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .trim();
+}
+
+/**
+ * ⚡ PRELOAD SYSTEM (TĂNG SPEED CẢM NHẬN)
+ */
+(function preloadSystem() {
+  requestIdleCallback
+    ? requestIdleCallback(() => SYS_LOAD_FAST())
+    : setTimeout(() => SYS_LOAD_FAST(), 0);
+})();
+
+/**
+ * ⚡ OPTIONAL: GET DATA
+ */
+async function getSystemDataFast() {
+  return await SYS_LOAD_FAST();
+}
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>TutorMap — Tìm gia sư gần nhất</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css"/>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@300;400;500;600;700&display=swap"/>
+<style>
+:root{
+  --g:#4CAF50;--gd:#388E3C;--gl:#E8F5E9;
+  --b:#2196F3;--bl:#E3F2FD;--red:#F44336;--org:#FF9800;
+  --sur:#fff;--bg:#f0f2f5;--txt:#1c1c2e;--mut:#6b7280;--bdr:#e5e7eb;
+  --sh:0 4px 20px rgba(0,0,0,.12);--shb:0 8px 32px rgba(0,0,0,.18);
+  --r:12px;--rs:8px;--sb:340px;--tb:64px;
+  --ease:.2s cubic-bezier(.4,0,.2,1);--font:'Be Vietnam Pro',sans-serif;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;font-family:var(--font);overflow:hidden;font-size:14px;color:var(--txt)}
+button,input{font-family:var(--font)}button{cursor:pointer}
+#app{position:relative;width:100vw;height:100vh}
+#map{position:absolute;inset:0;z-index:0}
+
+/* TOPBAR */
+#topbar{position:absolute;top:0;left:0;right:0;height:var(--tb);z-index:1000;display:flex;align-items:center;gap:12px;padding:0 16px;background:rgba(255,255,255,.97);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:0 2px 12px rgba(0,0,0,.1)}
+.logo{display:flex;align-items:center;gap:8px;text-decoration:none;flex-shrink:0}
+.logo-icon{width:36px;height:36px;border-radius:10px;background:var(--g);display:grid;place-items:center;font-size:18px;box-shadow:0 2px 8px rgba(76,175,80,.35)}
+.logo-name{font-size:15px;font-weight:700;color:var(--txt);line-height:1.2}
+.logo-tag{font-size:10px;color:var(--mut);font-weight:400}
+.search-wrap{flex:1;position:relative;max-width:520px}
+.search-box{display:flex;align-items:center;gap:8px;height:44px;padding:0 16px;background:var(--sur);border:1.5px solid var(--bdr);border-radius:24px;transition:border-color var(--ease),box-shadow var(--ease)}
+.search-box:focus-within{border-color:var(--g);box-shadow:0 0 0 3px rgba(76,175,80,.15)}
+.search-box svg{color:var(--mut);flex-shrink:0}
+#searchInput{flex:1;border:none;outline:none;font-size:14px;color:var(--txt);background:transparent}
+#searchInput::placeholder{color:#b5bcc7}
+#btnClear{display:none;background:none;border:none;color:var(--mut);font-size:18px;line-height:1;padding:4px;transition:color var(--ease)}
+#btnClear:hover{color:var(--red)}
+.search-loading{display:none;width:16px;height:16px;border-radius:50%;border:2px solid var(--bdr);border-top-color:var(--g);animation:spin .7s linear infinite;flex-shrink:0}
+.search-loading.on{display:block}
+
+/* SUGGESTIONS */
+#suggestions{
+  position:absolute;top:calc(100% + 6px);left:0;right:0;
+  background:var(--sur);border:1px solid var(--bdr);border-radius:var(--r);
+  box-shadow:var(--shb);z-index:2000;display:none;overflow:hidden;
+  max-height:420px;overflow-y:auto;
+}
+#suggestions::-webkit-scrollbar{width:4px}
+#suggestions::-webkit-scrollbar-thumb{background:var(--bdr);border-radius:4px}
+.sug-section{padding:6px 0 2px}
+.sug-label{font-size:10px;font-weight:700;color:var(--mut);letter-spacing:.08em;padding:4px 14px 2px;text-transform:uppercase}
+.sug-item{
+  display:flex;align-items:flex-start;gap:11px;
+  padding:9px 14px;cursor:pointer;
+  border-top:1px solid #f3f4f6;
+  transition:background var(--ease);
+  user-select:none;
+}
+.sug-item:first-child{border-top:none}
+.sug-item:hover,.sug-item:focus{background:var(--gl);outline:none}
+.sug-ico{
+  width:34px;height:34px;border-radius:50%;
+  display:grid;place-items:center;flex-shrink:0;
+  font-size:15px;margin-top:1px;
+}
+.sug-ico.pin{background:var(--gl);color:var(--g)}
+.sug-ico.hist{background:#f5f5f5;color:#888}
+.sug-ico.cur{background:var(--bl);color:var(--b)}
+.sug-body{flex:1;min-width:0}
+.sug-main{font-size:13px;font-weight:600;line-height:1.4;color:var(--txt)}
+.sug-main mark{background:none;color:var(--g);font-weight:700}
+.sug-sub{font-size:11px;color:var(--mut);margin-top:2px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sug-right{text-align:right;flex-shrink:0;padding-top:2px}
+.sug-type{font-size:10px;color:#aaa;margin-bottom:2px}
+
+.topbar-right{display:flex;gap:8px;flex-shrink:0}
+.btn-circle{width:38px;height:38px;border-radius:50%;border:1.5px solid var(--bdr);background:var(--sur);display:grid;place-items:center;font-size:17px;color:var(--mut);transition:all var(--ease)}
+.btn-circle:hover{background:var(--gl);border-color:var(--g);color:var(--g)}
+.btn-circle.active{background:var(--g);border-color:var(--g);color:#fff}
+
+/* SIDEBAR */
+#sidebar{position:absolute;top:var(--tb);left:0;bottom:0;width:var(--sb);z-index:900;display:flex;flex-direction:column;background:var(--sur);box-shadow:2px 0 16px rgba(0,0,0,.08);transition:transform var(--ease)}
+#sidebar.collapsed{transform:translateX(calc(-1 * var(--sb)))}
+.sb-toggle{position:absolute;top:50%;right:-28px;transform:translateY(-50%);width:24px;height:52px;background:var(--sur);border:1px solid var(--bdr);border-left:none;border-radius:0 8px 8px 0;display:grid;place-items:center;cursor:pointer;font-size:13px;color:var(--mut);box-shadow:2px 0 8px rgba(0,0,0,.08);z-index:1}
+.sb-head{padding:14px 16px 10px;border-bottom:1px solid var(--bdr);flex-shrink:0}
+.sb-title{display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:600;margin-bottom:10px}
+.badge{background:var(--g);color:#fff;font-size:11px;font-weight:600;border-radius:20px;padding:2px 9px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{padding:4px 10px;border-radius:20px;font-size:11px;font-weight:500;border:1.5px solid var(--bdr);background:transparent;color:var(--mut);transition:all var(--ease)}
+.chip:hover,.chip.on{background:var(--g);border-color:var(--g);color:#fff}
+.sb-sort{padding:8px 16px;border-bottom:1px solid var(--bdr);display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mut);flex-shrink:0}
+.sb-sort span{flex:1}
+#sortSel{border:1.5px solid var(--bdr);border-radius:var(--rs);padding:4px 8px;font-size:12px;color:var(--txt);background:var(--sur);outline:none}
+#tutorList{flex:1;overflow-y:auto;padding:8px}
+#tutorList::-webkit-scrollbar{width:4px}
+#tutorList::-webkit-scrollbar-thumb{background:var(--bdr);border-radius:4px}
+
+/* TUTOR CARD */
+.t-card{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-radius:var(--r);border:1.5px solid transparent;cursor:pointer;transition:all var(--ease);margin-bottom:4px}
+.t-card:hover{background:var(--gl);border-color:rgba(76,175,80,.2);transform:translateX(2px)}
+.t-card.active{background:var(--gl);border-color:var(--g)}
+.t-av{width:38px;height:38px;border-radius:50%;flex-shrink:0;background:linear-gradient(135deg,var(--g) 0%,var(--gd) 100%);display:grid;place-items:center;font-size:13px;font-weight:700;color:#fff;box-shadow:0 2px 6px rgba(76,175,80,.35)}
+.t-info{flex:1;min-width:0}
+.t-name{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t-subj{font-size:11px;color:var(--mut);margin-top:2px}
+.t-tag{display:inline-block;background:var(--bl);color:var(--b);font-size:10px;font-weight:600;border-radius:4px;padding:1px 5px;margin-top:3px}
+.t-right{text-align:right;flex-shrink:0}
+.t-dist{font-size:13px;font-weight:700;color:var(--g)}
+.t-time{font-size:10px;color:var(--mut);margin-top:2px}
+.btn-rsm{display:none;margin-top:4px;padding:3px 8px;border-radius:6px;background:var(--g);color:#fff;font-size:10px;font-weight:600;border:none;transition:background var(--ease)}
+.t-card.active .btn-rsm{display:block}
+.btn-rsm:hover{background:var(--gd)}
+
+/* ROUTE PANEL */
+#routePanel{position:absolute;bottom:20px;left:calc(var(--sb) + 12px);right:12px;z-index:900;background:var(--sur);border-radius:var(--r);box-shadow:var(--shb);padding:0;display:none;flex-direction:column;overflow:hidden;animation:slideUp .3s var(--ease)}
+#routePanel.show{display:flex}
+@keyframes slideUp{from{transform:translateY(12px);opacity:0}to{transform:translateY(0);opacity:1}}
+.rp-top{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--bdr)}
+.rp-av{width:38px;height:38px;border-radius:50%;background:linear-gradient(135deg,var(--g),var(--gd));display:grid;place-items:center;font-size:14px;font-weight:700;color:#fff;flex-shrink:0}
+.rp-info{flex:1;min-width:0}
+.rp-name{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rp-subj{font-size:11px;color:var(--mut);margin-top:2px}
+#btnCloseRoute{background:none;border:1.5px solid var(--bdr);border-radius:50%;width:30px;height:30px;display:grid;place-items:center;font-size:16px;color:var(--mut);transition:all var(--ease);flex-shrink:0}
+#btnCloseRoute:hover{background:var(--red);border-color:var(--red);color:#fff}
+.rp-stats{display:grid;grid-template-columns:1fr 1fr;gap:0;border-bottom:1px solid var(--bdr)}
+.rp-stat{text-align:center;padding:10px 8px;border-right:1px solid var(--bdr)}
+.rp-stat:last-child{border-right:none}
+.rp-val{font-size:18px;font-weight:700;color:var(--g)}
+.rp-lbl{font-size:10px;color:var(--mut);margin-top:2px}
+
+/* SKELETON */
+.skel{border-radius:var(--r);background:linear-gradient(90deg,#f0f0f0 25%,#e8e8e8 50%,#f0f0f0 75%);background-size:200% 100%;animation:shimmer 1.4s infinite}
+.skel-c{height:62px;margin-bottom:6px}
+@keyframes shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+
+/* POPUP */
+.leaflet-popup-content-wrapper{border-radius:var(--r)!important;box-shadow:var(--shb)!important;padding:0!important;overflow:hidden;border:none!important}
+.leaflet-popup-content{margin:0!important;width:auto!important}
+.leaflet-popup-tip-container{display:none}
+.leaflet-popup-close-button{top:8px!important;right:8px!important;z-index:1}
+.pop{min-width:230px;padding:16px;font-family:var(--font);color:var(--txt)}
+.pop-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.pop-av{width:42px;height:42px;border-radius:50%;background:linear-gradient(135deg,var(--g),var(--gd));display:grid;place-items:center;font-size:16px;font-weight:700;color:#fff;flex-shrink:0}
+.pop-name{font-size:14px;font-weight:700;line-height:1.3}
+.pop-subj{font-size:11px;color:var(--mut);margin-top:2px}
+.pop-rows{margin-bottom:10px}
+.pop-row{display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px solid var(--bdr);font-size:12px}
+.pop-row:last-child{border-bottom:none}
+.pop-row .lbl{color:var(--mut)}
+.pop-row .val{font-weight:600}
+.pop-stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.pop-stat{background:var(--bg);border-radius:var(--rs);padding:7px 8px;text-align:center}
+.pop-val{font-size:15px;font-weight:700;color:var(--g)}
+.pop-lbl{font-size:10px;color:var(--mut);margin-top:2px}
+.pop-btns{display:flex;gap:8px}
+.btn-pop{flex:1;padding:8px;border-radius:var(--rs);border:none;font-size:12px;font-weight:600;color:#fff;transition:opacity var(--ease)}
+.btn-pop:hover{opacity:.85}
+.btn-pop.p{background:var(--g)}
+.btn-pop.s{background:var(--b)}
+
+/* MISC */
+#btnLocate{position:absolute;bottom:80px;right:16px;z-index:900;width:42px;height:42px;border-radius:50%;background:var(--sur);border:1.5px solid var(--bdr);box-shadow:var(--sh);display:grid;place-items:center;font-size:20px;color:var(--b);transition:all var(--ease)}
+#btnLocate:hover{background:var(--b);color:#fff;border-color:var(--b)}
+#toast{position:absolute;bottom:80px;left:50%;transform:translateX(-50%) translateY(16px);z-index:3000;background:#1c1c2e;color:#fff;padding:10px 20px;border-radius:24px;font-size:13px;font-weight:500;pointer-events:none;opacity:0;transition:all var(--ease);white-space:nowrap;max-width:90vw}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+#loading{position:absolute;inset:0;z-index:5000;background:rgba(255,255,255,.92);display:grid;place-items:center;backdrop-filter:blur(4px)}
+.spin{width:44px;height:44px;border-radius:50%;border:4px solid var(--bdr);border-top-color:var(--g);animation:spin .8s linear infinite}
+.load-txt{margin-top:14px;font-size:13px;color:var(--mut);font-weight:500;text-align:center}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* MARKERS */
+.m-pin{width:30px;height:30px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.25);transition:transform .15s ease}
+.m-wrap:hover .m-pin{transform:rotate(-45deg) scale(1.18)}
+.m-wrap.sel .m-pin{transform:rotate(-45deg) scale(1.25)!important}
+.tp{background:var(--g)}.cp{background:var(--b)}.m-wrap.sel .tp{background:var(--org)}
+.cl-icon{width:36px;height:36px;border-radius:50%;background:var(--g);color:#fff;font-size:13px;font-weight:700;display:grid;place-items:center;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.2);font-family:var(--font)}
+@keyframes pulse{0%{transform:scale(1);opacity:.8}70%{transform:scale(2.2);opacity:0}100%{transform:scale(1);opacity:0}}
+.class-pulse::after{content:'';position:absolute;inset:-8px;border-radius:50%;background:rgba(33,150,243,.25);animation:pulse 2s infinite}
+.class-pulse{position:relative}
+
+/* MOBILE */
+@media(max-width:768px){
+  :root{--sb:100vw;--tb:58px}
+  #sidebar{top:auto;bottom:0;height:56vh;width:100%;border-radius:18px 18px 0 0;transform:translateY(100%)}
+  #sidebar.open{transform:translateY(0)}
+  .sb-toggle{display:none}
+  #routePanel{left:12px;bottom:calc(56vh + 12px)}
+  #btnLocate{bottom:calc(56vh + 12px);right:12px}
+  #btnMob{display:flex!important}
+}
+#btnMob{display:none;position:absolute;bottom:16px;left:50%;transform:translateX(-50%);z-index:1000;background:var(--g);color:#fff;border:none;border-radius:24px;padding:10px 24px;font-size:13px;font-weight:600;box-shadow:var(--sh);gap:6px;align-items:center}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="map"></div>
+  <header id="topbar">
+    <a class="logo" href="#">
+      <div class="logo-icon">🗺️</div>
+      <div><div class="logo-name">TutorMap</div><div class="logo-tag">Tìm gia sư gần nhất</div></div>
+    </a>
+    <div class="search-wrap">
+      <div class="search-box">
+        <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input id="searchInput" type="text" placeholder="Dán hoặc nhập địa chỉ... (vd: 22 Hồng Hà P2 Tân Bình)" autocomplete="off" spellcheck="false"/>
+        <div class="search-loading" id="searchSpinner"></div>
+        <button id="btnClear">✕</button>
+      </div>
+      <div id="suggestions"></div>
+    </div>
+    <div class="topbar-right">
+      <button class="btn-circle" id="btnLocate" title="Vị trí của tôi">📍</button>
+      <button class="btn-circle" id="btnEdit" title="Kéo marker chỉnh sửa">✏️</button>
+      <button class="btn-circle" id="btnRefresh" title="Tải lại dữ liệu">🔄</button>
+    </div>
+  </header>
+
+  <aside id="sidebar">
+    <button class="sb-toggle" id="sbToggle">‹</button>
+    <div class="sb-head">
+      <div class="sb-title"><span>Danh sách gia sư</span><span class="badge" id="countBadge">0</span></div>
+      <div class="chips" id="chipWrap"><button class="chip on" data-s="all">Tất cả</button></div>
+    </div>
+    <div class="sb-sort">
+      <span>Sắp xếp</span>
+      <select id="sortSel">
+        <option value="default">Mặc định</option>
+        <option value="dist">Gần nhất</option>
+        <option value="name">Tên A→Z</option>
+      </select>
+    </div>
+    <div id="tutorList"></div>
+  </aside>
+
+  <div id="routePanel">
+    <div class="rp-top">
+      <div class="rp-av" id="rpAv">?</div>
+      <div class="rp-info"><div class="rp-name" id="rpName">—</div><div class="rp-subj" id="rpSubj"></div></div>
+      <button id="btnCloseRoute">✕</button>
+    </div>
+    <div class="rp-stats">
+      <div class="rp-stat"><div class="rp-val" id="rpDist">—</div><div class="rp-lbl">Khoảng cách</div></div>
+      <div class="rp-stat"><div class="rp-val" id="rpTime">—</div><div class="rp-lbl">Thời gian</div></div>
+    </div>
+  </div>
+
+  <button id="btnMob">📋 Danh sách gia sư</button>
+  <div id="toast"></div>
+  <div id="loading"><div style="text-align:center"><div class="spin"></div><div class="load-txt" id="loadTxt">Đang tải dữ liệu gia sư...</div></div></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script>
+// ════════════════════════════════════════════════════════
+//  TUTORMAP — Smart Search v3
+//  Fix: số nhà thật · phường đúng · paste địa chỉ thông minh
+// ════════════════════════════════════════════════════════
+/*************** ⚡ FAST CSV LOADER ***************/
+const SYS_CACHE = {
+  key: "TUTOR_MAP_CACHE_V1",
+  time: 5 * 60 * 1000 // 5 phút
+};
+
+async function loadCSVFast(url) {
+  const cached = localStorage.getItem(SYS_CACHE.key);
+
+  if (cached) {
+    const parsed = JSON.parse(cached);
+    if (Date.now() - parsed.time < SYS_CACHE.time) {
+      console.log("⚡ LOAD CACHE");
+      return parsed.data;
+    }
+  }
+
+  console.log("🌐 FETCH CSV");
+  const res = await fetch(url);
+  const text = await res.text();
+
+  const rows = text.split("\n").map(r => r.split(","));
+
+  localStorage.setItem(
+    SYS_CACHE.key,
+    JSON.stringify({
+      time: Date.now(),
+      data: rows
+    })
+  );
+
+  return rows;
+}
+const CFG = {
+  CSV_URL: "https://docs.google.com/spreadsheets/d/e/2PACX-1vSlme3uuLIsQM0gadgkE3zRnviTSjXjQUaMEnlTd1qMNGemZZ0JuzGwsyhx0zn84RP_USkbKmGvDVAa/pub?gid=0&single=true&output=csv",
+  WRITE_API: "",
+  CENTER:   [10.7769, 106.7009],
+  ZOOM:     13,
+  OSRM:     "https://router.project-osrm.org/route/v1/driving",
+  DEBOUNCE: 400,
+  HIST_KEY: "tmap_hist_v3",
+  MAX_HIST: 8,
+};
+
+const S = {
+  tutors:[],filtered:[],cols:{},
+  classLoc:null,activeId:null,
+  routeLayer:null,routeDecoLayer:null,markerMap:{},
+  geocache:{},routeCache:{},editMode:false,
+};
+
+const $=id=>document.getElementById(id);
+const D={
+  inp:$("searchInput"),sugg:$("suggestions"),
+  btnClear:$("btnClear"),spinner:$("searchSpinner"),
+  tutorList:$("tutorList"),countBadge:$("countBadge"),
+  sortSel:$("sortSel"),routePanel:$("routePanel"),
+  rpDist:$("rpDist"),rpTime:$("rpTime"),
+  rpName:$("rpName"),rpSubj:$("rpSubj"),rpAv:$("rpAv"),
+  btnCloseRoute:$("btnCloseRoute"),btnLocate:$("btnLocate"),
+  btnEdit:$("btnEdit"),btnRefresh:$("btnRefresh"),
+  sidebar:$("sidebar"),sbToggle:$("sbToggle"),
+  btnMob:$("btnMob"),toast:$("toast"),
+  loading:$("loading"),loadTxt:$("loadTxt"),
+  chipWrap:$("chipWrap"),
+};
+
+// ── MAP ──────────────────────────────────────────────────
+const map = L.map("map",{center:CFG.CENTER,zoom:CFG.ZOOM,zoomControl:false});
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{
+  attribution:'© <a href="https://www.openstreetmap.org">OpenStreetMap</a>',maxZoom:19
+}).addTo(map);
+L.control.zoom({position:"bottomright"}).addTo(map);
+const clusters = L.markerClusterGroup({
+  maxClusterRadius:50,showCoverageOnHover:false,
+  iconCreateFunction:c=>L.divIcon({html:`<div class="cl-icon">${c.getChildCount()}</div>`,className:"",iconSize:[36,36]})
+});
+map.addLayer(clusters);
+
+// ── UTILS ────────────────────────────────────────────────
+function haversine(la1,ln1,la2,ln2){
+  const R=6371,r=Math.PI/180;
+  const a=Math.sin((la2-la1)*r/2)**2+Math.cos(la1*r)*Math.cos(la2*r)*Math.sin((ln2-ln1)*r/2)**2;
+  return R*2*Math.asin(Math.sqrt(a));
+}
+function initials(n){return(n||"?").trim().split(/\s+/).map(w=>w[0]).slice(-2).join("").toUpperCase()||"?"}
+function debounce(fn,ms){let t;return(...a)=>{clearTimeout(t);t=setTimeout(()=>fn(...a),ms)}}
+function toast(msg,ms=2800){D.toast.textContent=msg;D.toast.classList.add("show");setTimeout(()=>D.toast.classList.remove("show"),ms)}
+function setLoad(on,txt){D.loading.style.display=on?"grid":"none";if(txt)D.loadTxt.textContent=txt}
+function escH(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}
+function inHCM(lat,lon){return lat>=10.2&&lat<=11.4&&lon>=106.3&&lon<=107.2}
+function setSpinner(on){D.spinner.classList.toggle("on",on)}
+
+// ════════════════════════════════════════════════════════
+//  CƠ SỞ DỮ LIỆU ĐỊA DANH TP.HCM — ĐẦY ĐỦ 100%
+//  Tất cả phường/xã/thị trấn hiện tại + tên cũ trước sáp nhập
+//  key = removeDia(tên), không có tiền tố phuong/xa/thi tran
+// ════════════════════════════════════════════════════════
+// ════════════════════════════════════════════════════════
+//  CƠ SỞ DỮ LIỆU ĐỊA DANH TP.HCM — ĐẦY ĐỦ 100%
+//  Tất cả phường/xã TRƯỚC và SAU sáp nhập
+//  key = removeDia(tên), không tiền tố phuong/xa/tt
+// ════════════════════════════════════════════════════════
+const WARD_DB = {
+  // ══════════════════════════════════════════
+  //  QUẬN 1 — 10 phường hiện tại
+  // ══════════════════════════════════════════
+  "ben nghe":{w:"Phường Bến Nghé",d:"Quận 1"},
+  "ben thanh":{w:"Phường Bến Thành",d:"Quận 1"},
+  "cau kho":{w:"Phường Cầu Kho",d:"Quận 1"},
+  "cau ong lanh":{w:"Phường Cầu Ông Lãnh",d:"Quận 1"},
+  "co bac":{w:"Phường Cô Bắc",d:"Quận 1"},
+  "co giang":{w:"Phường Cô Giang",d:"Quận 1"},
+  "da kao":{w:"Phường Đa Kao",d:"Quận 1"},
+  "nguyen cu trinh":{w:"Phường Nguyễn Cư Trinh",d:"Quận 1"},
+  "nguyen thai binh":{w:"Phường Nguyễn Thái Bình",d:"Quận 1"},
+  "pham ngu lao":{w:"Phường Phạm Ngũ Lão",d:"Quận 1"},
+  "tan dinh":{w:"Phường Tân Định",d:"Quận 1"},
+  // Phường cũ Q1 (đã sáp nhập)
+  "phuong 1 q1":{w:"Phường Bến Nghé",d:"Quận 1"},
+  "phuong 2 q1":{w:"Phường Bến Thành",d:"Quận 1"},
+
+  // ══════════════════════════════════════════
+  //  QUẬN 2 (nay thuộc TP Thủ Đức)
+  // ══════════════════════════════════════════
+  "an khanh q2":{w:"Phường An Khánh",d:"Thành phố Thủ Đức"},
+  "an loi dong q2":{w:"Phường An Lợi Đông",d:"Thành phố Thủ Đức"},
+  "an phu q2":{w:"Phường An Phú",d:"Thành phố Thủ Đức"},
+  "binh an q2":{w:"Phường Bình An",d:"Thành phố Thủ Đức"},
+  "binh khanh q2":{w:"Phường Bình Khánh",d:"Thành phố Thủ Đức"},
+  "binh trung dong q2":{w:"Phường Bình Trưng Đông",d:"Thành phố Thủ Đức"},
+  "binh trung tay q2":{w:"Phường Bình Trưng Tây",d:"Thành phố Thủ Đức"},
+  "cat lai q2":{w:"Phường Cát Lái",d:"Thành phố Thủ Đức"},
+  "thao dien":{w:"Phường Thảo Điền",d:"Thành phố Thủ Đức"},
+  "thao dien q2":{w:"Phường Thảo Điền",d:"Thành phố Thủ Đức"},
+  "thanh my loi q2":{w:"Phường Thạnh Mỹ Lợi",d:"Thành phố Thủ Đức"},
+  "thu thiem q2":{w:"Phường Thủ Thiêm",d:"Thành phố Thủ Đức"},
+
+  // ══════════════════════════════════════════
+  //  QUẬN 3 — 14 phường (có phường tên sau sáp nhập 2021)
+  // ══════════════════════════════════════════
+  "vo thi sau":{w:"Phường Võ Thị Sáu",d:"Quận 3"},
+  "ban co":{w:"Phường Bàn Cờ",d:"Quận 3"},
+  "nhieu loc":{w:"Phường Nhiêu Lộc",d:"Quận 3"},
+  "xuan hoa":{w:"Phường Xuân Hòa",d:"Quận 3"},
+  "p1 q3":{w:"Phường 1",d:"Quận 3"}, "p2 q3":{w:"Phường 2",d:"Quận 3"},
+  "p3 q3":{w:"Phường 3",d:"Quận 3"}, "p4 q3":{w:"Phường 4",d:"Quận 3"},
+  "p5 q3":{w:"Phường 5",d:"Quận 3"}, "p7 q3":{w:"Phường 7",d:"Quận 3"},
+  "p8 q3":{w:"Phường 8",d:"Quận 3"}, "p9 q3":{w:"Phường 9",d:"Quận 3"},
+  "p10 q3":{w:"Phường 10",d:"Quận 3"}, "p11 q3":{w:"Phường 11",d:"Quận 3"},
+  "p12 q3":{w:"Phường 12",d:"Quận 3"}, "p13 q3":{w:"Phường 13",d:"Quận 3"},
+  "p14 q3":{w:"Phường 14",d:"Quận 3"},
+
+  // ══════════════════════════════════════════
+  //  QUẬN 4 — 13 phường
+  // ══════════════════════════════════════════
+  "p1 q4":{w:"Phường 1",d:"Quận 4"}, "p2 q4":{w:"Phường 2",d:"Quận 4"},
+  "p3 q4":{w:"Phường 3",d:"Quận 4"}, "p4 q4":{w:"Phường 4",d:"Quận 4"},
+  "p6 q4":{w:"Phường 6",d:"Quận 4"}, "p8 q4":{w:"Phường 8",d:"Quận 4"},
+  "p9 q4":{w:"Phường 9",d:"Quận 4"}, "p10 q4":{w:"Phường 10",d:"Quận 4"},
+  "p13 q4":{w:"Phường 13",d:"Quận 4"}, "p14 q4":{w:"Phường 14",d:"Quận 4"},
+  "p15 q4":{w:"Phường 15",d:"Quận 4"}, "p16 q4":{w:"Phường 16",d:"Quận 4"},
+  "p18 q4":{w:"Phường 18",d:"Quận 4"},
+
+  // ══════════════════════════════════════════
+  //  QUẬN 5 — 15 phường
+  // ══════════════════════════════════════════
+  "p1 q5":{w:"Phường 1",d:"Quận 5"}, "p2 q5":{w:"Phường 2",d:"Quận 5"},
+  "p3 q5":{w:"Phường 3",d:"Quận 5"}, "p4 q5":{w:"Phường 4",d:"Quận 5"},
+  "p5 q5":{w:"Phường 5",d:"Quận 5"}, "p6 q5":{w:"Phường 6",d:"Quận 5"},
+  "p7 q5":{w:"Phường 7",d:"Quận 5"}, "p8 q5":{w:"Phường 8",d:"Quận 5"},
+  "p9 q5":{w:"Phường 9",d:"Quận 5"}, "p10 q5":{w:"Phường 10",d:"Quận 5"},
+  "p11 q5":{w:"Phường 11",d:"Quận 5"}, "p12 q5":{w:"Phường 12",d:"Quận 5"},
+  "p13 q5":{w:"Phường 13",d:"Quận 5"}, "p14 q5":{w:"Phường 14",d:"Quận 5"},
+
+  // ══════════════════════════════════════════
+  //  QUẬN 6 — 14 phường
+  // ══════════════════════════════════════════
+  "p1 q6":{w:"Phường 1",d:"Quận 6"}, "p2 q6":{w:"Phường 2",d:"Quận 6"},
+  "p3 q6":{w:"Phường 3",d:"Quận 6"}, "p4 q6":{w:"Phường 4",d:"Quận 6"},
+  "p5 q6":{w:"Phường 5",d:"Quận 6"}, "p6 q6":{w:"Phường 6",d:"Quận 6"},
+  "p7 q6":{w:"Phường 7",d:"Quận 6"}, "p8 q6":{w:"Phường 8",d:"Quận 6"},
+  "p9 q6":{w:"Phường 9",d:"Quận 6"}, "p10 q6":{w:"Phường 10",d:"Quận 6"},
+  "p11 q6":{w:"Phường 11",d:"Quận 6"}, "p12 q6":{w:"Phường 12",d:"Quận 6"},
+  "p13 q6":{w:"Phường 13",d:"Quận 6"}, "p14 q6":{w:"Phường 14",d:"Quận 6"},
+
+  // ══════════════════════════════════════════
+  //  QUẬN 7 — 10 phường
+  // ══════════════════════════════════════════
+  "binh thuan q7":{w:"Phường Bình Thuận",d:"Quận 7"},
+  "phu my q7":{w:"Phường Phú Mỹ",d:"Quận 7"},
+  "phu thuan":{w:"Phường Phú Thuận",d:"Quận 7"},
+  "tan hung q7":{w:"Phường Tân Hưng",d:"Quận 7"},
+  "tan kieng":{w:"Phường Tân Kiểng",d:"Quận 7"},
+  "tan phong q7":{w:"Phường Tân Phong",d:"Quận 7"},
+  "tan phu q7":{w:"Phường Tân Phú",d:"Quận 7"},
+  "tan quy q7":{w:"Phường Tân Quy",d:"Quận 7"},
+  "tan thuan dong":{w:"Phường Tân Thuận Đông",d:"Quận 7"},
+  "tan thuan tay":{w:"Phường Tân Thuận Tây",d:"Quận 7"},
+
+  // ══════════════════════════════════════════
+  //  QUẬN 8 — 16 phường
+  // ══════════════════════════════════════════
+  "p1 q8":{w:"Phường 1",d:"Quận 8"}, "p2 q8":{w:"Phường 2",d:"Quận 8"},
+  "p3 q8":{w:"Phường 3",d:"Quận 8"}, "p4 q8":{w:"Phường 4",d:"Quận 8"},
+  "p5 q8":{w:"Phường 5",d:"Quận 8"}, "p6 q8":{w:"Phường 6",d:"Quận 8"},
+  "p7 q8":{w:"Phường 7",d:"Quận 8"}, "p8 q8":{w:"Phường 8",d:"Quận 8"},
+  "p9 q8":{w:"Phường 9",d:"Quận 8"}, "p10 q8":{w:"Phường 10",d:"Quận 8"},
+  "p11 q8":{w:"Phường 11",d:"Quận 8"}, "p12 q8":{w:"Phường 12",d:"Quận 8"},
+  "p13 q8":{w:"Phường 13",d:"Quận 8"}, "p14 q8":{w:"Phường 14",d:"Quận 8"},
+  "p15 q8":{w:"Phường 15",d:"Quận 8"}, "p16 q8":{w:"Phường 16",d:"Quận 8"},
+
+  // ══════════════════════════════════════════
+  //  QUẬN 9 (nay thuộc TP Thủ Đức)
+  // ══════════════════════════════════════════
+  "hiep phu":{w:"Phường Hiệp Phú",d:"Thành phố Thủ Đức"},
+  "long binh":{w:"Phường Long Bình",d:"Thành phố Thủ Đức"},
+  "long phuoc":{w:"Phường Long Phước",d:"Thành phố Thủ Đức"},
+  "long thanh my":{w:"Phường Long Thạnh Mỹ",d:"Thành phố Thủ Đức"},
+  "long truong":{w:"Phường Long Trường",d:"Thành phố Thủ Đức"},
+  "phu huu":{w:"Phường Phú Hữu",d:"Thành phố Thủ Đức"},
+  "phuoc binh":{w:"Phường Phước Bình",d:"Thành phố Thủ Đức"},
+  "phuoc long a":{w:"Phường Phước Long A",d:"Thành phố Thủ Đức"},
+  "phuoc long b":{w:"Phường Phước Long B",d:"Thành phố Thủ Đức"},
+  "tang nhon phu a":{w:"Phường Tăng Nhơn Phú A",d:"Thành phố Thủ Đức"},
+  "tang nhon phu b":{w:"Phường Tăng Nhơn Phú B",d:"Thành phố Thủ Đức"},
+  "truong thanh":{w:"Phường Trường Thạnh",d:"Thành phố Thủ Đức"},
+
+  // ══════════════════════════════════════════
+  //  QUẬN 10 — 15 phường (+ tên sau sáp nhập)
+  // ══════════════════════════════════════════
+  "hoa hung":{w:"Phường Hòa Hưng",d:"Quận 10"},
+  "dien hong":{w:"Phường Điện Hồng",d:"Quận 10"},
+  "ngo gia tu":{w:"Phường Ngô Gia Tự",d:"Quận 10"},
+  "p1 q10":{w:"Phường 1",d:"Quận 10"}, "p2 q10":{w:"Phường 2",d:"Quận 10"},
+  "p3 q10":{w:"Phường 3",d:"Quận 10"}, "p4 q10":{w:"Phường 4",d:"Quận 10"},
+  "p5 q10":{w:"Phường 5",d:"Quận 10"}, "p6 q10":{w:"Phường 6",d:"Quận 10"},
+  "p7 q10":{w:"Phường 7",d:"Quận 10"}, "p8 q10":{w:"Phường 8",d:"Quận 10"},
+  "p9 q10":{w:"Phường 9",d:"Quận 10"}, "p10 q10":{w:"Phường 10",d:"Quận 10"},
+  "p11 q10":{w:"Phường 11",d:"Quận 10"}, "p12 q10":{w:"Phường 12",d:"Quận 10"},
+  "p13 q10":{w:"Phường 13",d:"Quận 10"}, "p14 q10":{w:"Phường 14",d:"Quận 10"},
+  "p15 q10":{w:"Phường 15",d:"Quận 10"},
+
+  // ══════════════════════════════════════════
+  //  QUẬN 11 — 16 phường
+  // ══════════════════════════════════════════
+  "p1 q11":{w:"Phường 1",d:"Quận 11"}, "p2 q11":{w:"Phường 2",d:"Quận 11"},
+  "p3 q11":{w:"Phường 3",d:"Quận 11"}, "p4 q11":{w:"Phường 4",d:"Quận 11"},
+  "p5 q11":{w:"Phường 5",d:"Quận 11"}, "p6 q11":{w:"Phường 6",d:"Quận 11"},
+  "p7 q11":{w:"Phường 7",d:"Quận 11"}, "p8 q11":{w:"Phường 8",d:"Quận 11"},
+  "p9 q11":{w:"Phường 9",d:"Quận 11"}, "p10 q11":{w:"Phường 10",d:"Quận 11"},
+  "p11 q11":{w:"Phường 11",d:"Quận 11"}, "p12 q11":{w:"Phường 12",d:"Quận 11"},
+  "p13 q11":{w:"Phường 13",d:"Quận 11"}, "p14 q11":{w:"Phường 14",d:"Quận 11"},
+  "p15 q11":{w:"Phường 15",d:"Quận 11"}, "p16 q11":{w:"Phường 16",d:"Quận 11"},
+
+  // ══════════════════════════════════════════
+  //  QUẬN 12 — 11 phường
+  // ══════════════════════════════════════════
+  "an phu dong":{w:"Phường An Phú Đông",d:"Quận 12"},
+  "dong hung thuan":{w:"Phường Đông Hưng Thuận",d:"Quận 12"},
+  "duc nhuan":{w:"Phường Đức Nhuận",d:"Quận 12"},
+  "hiep thanh":{w:"Phường Hiệp Thành",d:"Quận 12"},
+  "tan chanh hiep":{w:"Phường Tân Chánh Hiệp",d:"Quận 12"},
+  "tan hung thuan":{w:"Phường Tân Hưng Thuận",d:"Quận 12"},
+  "tan thoi an":{w:"Phường Tân Thới An",d:"Quận 12"},
+  "tan thoi hiep":{w:"Phường Tân Thới Hiệp",d:"Quận 12"},
+  "tan thoi nhat":{w:"Phường Tân Thới Nhất",d:"Quận 12"},
+  "thanh loc":{w:"Phường Thạnh Lộc",d:"Quận 12"},
+  "thanh xuan":{w:"Phường Thạnh Xuân",d:"Quận 12"},
+  "trung my tay":{w:"Phường Trung Mỹ Tây",d:"Quận 12"},
+
+  // ══════════════════════════════════════════
+  //  QUẬN BÌNH THẠNH — 20 phường
+  // ══════════════════════════════════════════
+  "binh loi":{w:"Phường Bình Lợi",d:"Quận Bình Thạnh"},
+  "p1 binh thanh":{w:"Phường 1",d:"Quận Bình Thạnh"},
+  "p2 binh thanh":{w:"Phường 2",d:"Quận Bình Thạnh"},
+  "p3 binh thanh":{w:"Phường 3",d:"Quận Bình Thạnh"},
+  "p5 binh thanh":{w:"Phường 5",d:"Quận Bình Thạnh"},
+  "p6 binh thanh":{w:"Phường 6",d:"Quận Bình Thạnh"},
+  "p7 binh thanh":{w:"Phường 7",d:"Quận Bình Thạnh"},
+  "p11 binh thanh":{w:"Phường 11",d:"Quận Bình Thạnh"},
+  "p12 binh thanh":{w:"Phường 12",d:"Quận Bình Thạnh"},
+  "p13 binh thanh":{w:"Phường 13",d:"Quận Bình Thạnh"},
+  "p14 binh thanh":{w:"Phường 14",d:"Quận Bình Thạnh"},
+  "p15 binh thanh":{w:"Phường 15",d:"Quận Bình Thạnh"},
+  "p17 binh thanh":{w:"Phường 17",d:"Quận Bình Thạnh"},
+  "p19 binh thanh":{w:"Phường 19",d:"Quận Bình Thạnh"},
+  "p21 binh thanh":{w:"Phường 21",d:"Quận Bình Thạnh"},
+  "p22 binh thanh":{w:"Phường 22",d:"Quận Bình Thạnh"},
+  "p24 binh thanh":{w:"Phường 24",d:"Quận Bình Thạnh"},
+  "p25 binh thanh":{w:"Phường 25",d:"Quận Bình Thạnh"},
+  "p26 binh thanh":{w:"Phường 26",d:"Quận Bình Thạnh"},
+  "p27 binh thanh":{w:"Phường 27",d:"Quận Bình Thạnh"},
+  "p28 binh thanh":{w:"Phường 28",d:"Quận Bình Thạnh"},
+
+  // ══════════════════════════════════════════
+  //  QUẬN TÂN BÌNH — 15 phường (+ tên sau sáp nhập)
+  // ══════════════════════════════════════════
+  "bay hien":{w:"Phường Bảy Hiền",d:"Quận Tân Bình"},
+  "phu tho hoa":{w:"Phường Phú Thọ Hòa",d:"Quận Tân Bình"},
+  "phu tho q tb":{w:"Phường Phú Thọ",d:"Quận Tân Bình"},
+  "tan son hoa":{w:"Phường Tân Sơn Hòa",d:"Quận Tân Bình"},
+  "tan son nhi q tb":{w:"Phường Tân Sơn Nhì",d:"Quận Tân Bình"},
+  "p1 tan binh":{w:"Phường 1",d:"Quận Tân Bình"},
+  "p2 tan binh":{w:"Phường 2",d:"Quận Tân Bình"},
+  "p3 tan binh":{w:"Phường 3",d:"Quận Tân Bình"},
+  "p4 tan binh":{w:"Phường 4",d:"Quận Tân Bình"},
+  "p5 tan binh":{w:"Phường 5",d:"Quận Tân Bình"},
+  "p6 tan binh":{w:"Phường 6",d:"Quận Tân Bình"},
+  "p7 tan binh":{w:"Phường 7",d:"Quận Tân Bình"},
+  "p8 tan binh":{w:"Phường 8",d:"Quận Tân Bình"},
+  "p9 tan binh":{w:"Phường 9",d:"Quận Tân Bình"},
+  "p10 tan binh":{w:"Phường 10",d:"Quận Tân Bình"},
+  "p11 tan binh":{w:"Phường 11",d:"Quận Tân Bình"},
+  "p12 tan binh":{w:"Phường 12",d:"Quận Tân Bình"},
+  "p13 tan binh":{w:"Phường 13",d:"Quận Tân Bình"},
+  "p14 tan binh":{w:"Phường 14",d:"Quận Tân Bình"},
+  "p15 tan binh":{w:"Phường 15",d:"Quận Tân Bình"},
+
+  // ══════════════════════════════════════════
+  //  QUẬN TÂN PHÚ — 11 phường
+  // ══════════════════════════════════════════
+  "hiep tan":{w:"Phường Hiệp Tân",d:"Quận Tân Phú"},
+  "hoa thanh":{w:"Phường Hòa Thạnh",d:"Quận Tân Phú"},
+  "phu thanh":{w:"Phường Phú Thạnh",d:"Quận Tân Phú"},
+  "phu tho q tp":{w:"Phường Phú Thọ",d:"Quận Tân Phú"},
+  "phu tho hoa tan phu":{w:"Phường Phú Thọ Hòa",d:"Quận Tân Phú"},
+  "phu trung":{w:"Phường Phú Trung",d:"Quận Tân Phú"},
+  "son ky":{w:"Phường Sơn Kỳ",d:"Quận Tân Phú"},
+  "tan quy q tp":{w:"Phường Tân Quý",d:"Quận Tân Phú"},
+  "tan son nhi":{w:"Phường Tân Sơn Nhì",d:"Quận Tân Phú"},
+  "tan thanh q tp":{w:"Phường Tân Thành",d:"Quận Tân Phú"},
+  "tan thoi hoa":{w:"Phường Tân Thới Hòa",d:"Quận Tân Phú"},
+  "tay thanh":{w:"Phường Tây Thạnh",d:"Quận Tân Phú"},
+
+  // ══════════════════════════════════════════
+  //  QUẬN GÒ VẤP — 16 phường
+  // ══════════════════════════════════════════
+  "hanh thong":{w:"Phường Hạnh Thông",d:"Quận Gò Vấp"},
+  "hanh thong tay":{w:"Phường Hạnh Thông Tây",d:"Quận Gò Vấp"},
+  "p1 go vap":{w:"Phường 1",d:"Quận Gò Vấp"},
+  "p3 go vap":{w:"Phường 3",d:"Quận Gò Vấp"},
+  "p4 go vap":{w:"Phường 4",d:"Quận Gò Vấp"},
+  "p5 go vap":{w:"Phường 5",d:"Quận Gò Vấp"},
+  "p6 go vap":{w:"Phường 6",d:"Quận Gò Vấp"},
+  "p7 go vap":{w:"Phường 7",d:"Quận Gò Vấp"},
+  "p8 go vap":{w:"Phường 8",d:"Quận Gò Vấp"},
+  "p9 go vap":{w:"Phường 9",d:"Quận Gò Vấp"},
+  "p10 go vap":{w:"Phường 10",d:"Quận Gò Vấp"},
+  "p11 go vap":{w:"Phường 11",d:"Quận Gò Vấp"},
+  "p12 go vap":{w:"Phường 12",d:"Quận Gò Vấp"},
+  "p13 go vap":{w:"Phường 13",d:"Quận Gò Vấp"},
+  "p14 go vap":{w:"Phường 14",d:"Quận Gò Vấp"},
+  "p15 go vap":{w:"Phường 15",d:"Quận Gò Vấp"},
+  "p16 go vap":{w:"Phường 16",d:"Quận Gò Vấp"},
+  "p17 go vap":{w:"Phường 17",d:"Quận Gò Vấp"},
+
+  // ══════════════════════════════════════════
+  //  QUẬN PHÚ NHUẬN — 13 phường
+  // ══════════════════════════════════════════
+  "p1 phu nhuan":{w:"Phường 1",d:"Quận Phú Nhuận"},
+  "p2 phu nhuan":{w:"Phường 2",d:"Quận Phú Nhuận"},
+  "p3 phu nhuan":{w:"Phường 3",d:"Quận Phú Nhuận"},
+  "p4 phu nhuan":{w:"Phường 4",d:"Quận Phú Nhuận"},
+  "p5 phu nhuan":{w:"Phường 5",d:"Quận Phú Nhuận"},
+  "p7 phu nhuan":{w:"Phường 7",d:"Quận Phú Nhuận"},
+  "p8 phu nhuan":{w:"Phường 8",d:"Quận Phú Nhuận"},
+  "p9 phu nhuan":{w:"Phường 9",d:"Quận Phú Nhuận"},
+  "p10 phu nhuan":{w:"Phường 10",d:"Quận Phú Nhuận"},
+  "p11 phu nhuan":{w:"Phường 11",d:"Quận Phú Nhuận"},
+  "p13 phu nhuan":{w:"Phường 13",d:"Quận Phú Nhuận"},
+  "p15 phu nhuan":{w:"Phường 15",d:"Quận Phú Nhuận"},
+  "p17 phu nhuan":{w:"Phường 17",d:"Quận Phú Nhuận"},
+
+  // ══════════════════════════════════════════
+  //  QUẬN BÌNH TÂN — 10 phường
+  // ══════════════════════════════════════════
+  "an lac":{w:"Phường An Lạc",d:"Quận Bình Tân"},
+  "an lac a":{w:"Phường An Lạc A",d:"Quận Bình Tân"},
+  "binh hung hoa":{w:"Phường Bình Hưng Hòa",d:"Quận Bình Tân"},
+  "binh hung hoa a":{w:"Phường Bình Hưng Hòa A",d:"Quận Bình Tân"},
+  "binh hung hoa b":{w:"Phường Bình Hưng Hòa B",d:"Quận Bình Tân"},
+  "binh tri dong":{w:"Phường Bình Trị Đông",d:"Quận Bình Tân"},
+  "binh tri dong a":{w:"Phường Bình Trị Đông A",d:"Quận Bình Tân"},
+  "binh tri dong b":{w:"Phường Bình Trị Đông B",d:"Quận Bình Tân"},
+  "tan tao":{w:"Phường Tân Tạo",d:"Quận Bình Tân"},
+  "tan tao a":{w:"Phường Tân Tạo A",d:"Quận Bình Tân"},
+
+  // ══════════════════════════════════════════
+  //  THÀNH PHỐ THỦ ĐỨC — 34 phường
+  //  (Q2 + Q9 + Q.Thủ Đức cũ, từ 01/01/2021)
+  // ══════════════════════════════════════════
+  // Cựu Quận Thủ Đức
+  "binh chieu":{w:"Phường Bình Chiểu",d:"Thành phố Thủ Đức"},
+  "binh tho":{w:"Phường Bình Thọ",d:"Thành phố Thủ Đức"},
+  "hiep binh":{w:"Phường Hiệp Bình",d:"Thành phố Thủ Đức"},
+  "hiep binh chanh":{w:"Phường Hiệp Bình Chánh",d:"Thành phố Thủ Đức"},
+  "hiep binh phuoc":{w:"Phường Hiệp Bình Phước",d:"Thành phố Thủ Đức"},
+  "linh chieu":{w:"Phường Linh Chiểu",d:"Thành phố Thủ Đức"},
+  "linh dong":{w:"Phường Linh Đông",d:"Thành phố Thủ Đức"},
+  "linh tay":{w:"Phường Linh Tây",d:"Thành phố Thủ Đức"},
+  "linh trung":{w:"Phường Linh Trung",d:"Thành phố Thủ Đức"},
+  "linh xuan":{w:"Phường Linh Xuân",d:"Thành phố Thủ Đức"},
+  "tam binh":{w:"Phường Tam Bình",d:"Thành phố Thủ Đức"},
+  "tam phu":{w:"Phường Tam Phú",d:"Thành phố Thủ Đức"},
+  "truong tho":{w:"Phường Trường Thọ",d:"Thành phố Thủ Đức"},
+  // Cựu Q2
+  "an khanh":{w:"Phường An Khánh",d:"Thành phố Thủ Đức"},
+  "an loi dong":{w:"Phường An Lợi Đông",d:"Thành phố Thủ Đức"},
+  "an phu":{w:"Phường An Phú",d:"Thành phố Thủ Đức"},
+  "binh an":{w:"Phường Bình An",d:"Thành phố Thủ Đức"},
+  "binh khanh":{w:"Phường Bình Khánh",d:"Thành phố Thủ Đức"},
+  "binh trung dong":{w:"Phường Bình Trưng Đông",d:"Thành phố Thủ Đức"},
+  "binh trung tay":{w:"Phường Bình Trưng Tây",d:"Thành phố Thủ Đức"},
+  "cat lai":{w:"Phường Cát Lái",d:"Thành phố Thủ Đức"},
+  "thanh my loi":{w:"Phường Thạnh Mỹ Lợi",d:"Thành phố Thủ Đức"},
+  "thu thiem":{w:"Phường Thủ Thiêm",d:"Thành phố Thủ Đức"},
+
+  // ══════════════════════════════════════════
+  //  HUYỆN BÌNH CHÁNH — 16 xã + 1 thị trấn
+  // ══════════════════════════════════════════
+  "an phu tay":{w:"Xã An Phú Tây",d:"Huyện Bình Chánh"},
+  "binh chanh xa":{w:"Xã Bình Chánh",d:"Huyện Bình Chánh"},
+  "binh hung":{w:"Xã Bình Hưng",d:"Huyện Bình Chánh"},
+  "binh loi bc":{w:"Xã Bình Lợi",d:"Huyện Bình Chánh"},
+  "da phuoc":{w:"Xã Đa Phước",d:"Huyện Bình Chánh"},
+  "hung long":{w:"Xã Hưng Long",d:"Huyện Bình Chánh"},
+  "le minh xuan":{w:"Xã Lê Minh Xuân",d:"Huyện Bình Chánh"},
+  "pham van hai":{w:"Xã Phạm Văn Hai",d:"Huyện Bình Chánh"},
+  "phong phu":{w:"Xã Phong Phú",d:"Huyện Bình Chánh"},
+  "qui duc":{w:"Xã Quy Đức",d:"Huyện Bình Chánh"},
+  "tan kien":{w:"Xã Tân Kiên",d:"Huyện Bình Chánh"},
+  "tan nhat":{w:"Xã Tân Nhựt",d:"Huyện Bình Chánh"},
+  "tan quy tay":{w:"Xã Tân Quý Tây",d:"Huyện Bình Chánh"},
+  "tan tuc":{w:"Thị trấn Tân Túc",d:"Huyện Bình Chánh"},
+  "vinh loc a":{w:"Xã Vĩnh Lộc A",d:"Huyện Bình Chánh"},
+  "vinh loc b":{w:"Xã Vĩnh Lộc B",d:"Huyện Bình Chánh"},
+
+  // ══════════════════════════════════════════
+  //  HUYỆN HÓC MÔN — 11 xã + 1 thị trấn
+  // ══════════════════════════════════════════
+  "ba diem":{w:"Xã Bà Điểm",d:"Huyện Hóc Môn"},
+  "dong thanh hm":{w:"Xã Đông Thạnh",d:"Huyện Hóc Môn"},
+  "hoc mon tt":{w:"Thị trấn Hóc Môn",d:"Huyện Hóc Môn"},
+  "nhi binh":{w:"Xã Nhị Bình",d:"Huyện Hóc Môn"},
+  "tan hiep hm":{w:"Xã Tân Hiệp",d:"Huyện Hóc Môn"},
+  "tan thoi nhi":{w:"Xã Tân Thới Nhì",d:"Huyện Hóc Môn"},
+  "tan xuan":{w:"Xã Tân Xuân",d:"Huyện Hóc Môn"},
+  "thoi tam thon":{w:"Xã Thới Tam Thôn",d:"Huyện Hóc Môn"},
+  "trung chanh":{w:"Xã Trung Chánh",d:"Huyện Hóc Môn"},
+  "xuan thoi dong":{w:"Xã Xuân Thới Đông",d:"Huyện Hóc Môn"},
+  "xuan thoi son":{w:"Xã Xuân Thới Sơn",d:"Huyện Hóc Môn"},
+  "xuan thoi thuong":{w:"Xã Xuân Thới Thượng",d:"Huyện Hóc Môn"},
+
+  // ══════════════════════════════════════════
+  //  HUYỆN CỦ CHI — 20 xã + 1 thị trấn
+  // ══════════════════════════════════════════
+  "an nhon tay":{w:"Xã An Nhơn Tây",d:"Huyện Củ Chi"},
+  "an phu cc":{w:"Xã An Phú",d:"Huyện Củ Chi"},
+  "binh my":{w:"Xã Bình Mỹ",d:"Huyện Củ Chi"},
+  "cu chi tt":{w:"Thị trấn Củ Chi",d:"Huyện Củ Chi"},
+  "hoa phu":{w:"Xã Hòa Phú",d:"Huyện Củ Chi"},
+  "nhuan duc":{w:"Xã Nhuận Đức",d:"Huyện Củ Chi"},
+  "pham van coi":{w:"Xã Phạm Văn Cội",d:"Huyện Củ Chi"},
+  "phu hoa dong":{w:"Xã Phú Hòa Đông",d:"Huyện Củ Chi"},
+  "phu my hung cc":{w:"Xã Phú Mỹ Hưng",d:"Huyện Củ Chi"},
+  "phuoc hiep":{w:"Xã Phước Hiệp",d:"Huyện Củ Chi"},
+  "phuoc thanh cc":{w:"Xã Phước Thạnh",d:"Huyện Củ Chi"},
+  "phuoc vinh an":{w:"Xã Phước Vĩnh An",d:"Huyện Củ Chi"},
+  "tan an hoi":{w:"Xã Tân An Hội",d:"Huyện Củ Chi"},
+  "tan phu trung":{w:"Xã Tân Phú Trung",d:"Huyện Củ Chi"},
+  "tan thanh dong":{w:"Xã Tân Thạnh Đông",d:"Huyện Củ Chi"},
+  "tan thanh tay":{w:"Xã Tân Thạnh Tây",d:"Huyện Củ Chi"},
+  "tan thong hoi":{w:"Xã Tân Thông Hội",d:"Huyện Củ Chi"},
+  "thai my":{w:"Xã Thái Mỹ",d:"Huyện Củ Chi"},
+  "trung an":{w:"Xã Trung An",d:"Huyện Củ Chi"},
+  "trung lap ha":{w:"Xã Trung Lập Hạ",d:"Huyện Củ Chi"},
+  "trung lap thuong":{w:"Xã Trung Lập Thượng",d:"Huyện Củ Chi"},
+
+  // ══════════════════════════════════════════
+  //  HUYỆN NHÀ BÈ — 6 xã + 1 thị trấn
+  // ══════════════════════════════════════════
+  "hiep phuoc":{w:"Xã Hiệp Phước",d:"Huyện Nhà Bè"},
+  "long thoi":{w:"Xã Long Thới",d:"Huyện Nhà Bè"},
+  "nha be tt":{w:"Thị trấn Nhà Bè",d:"Huyện Nhà Bè"},
+  "nhon duc":{w:"Xã Nhơn Đức",d:"Huyện Nhà Bè"},
+  "phu xuan":{w:"Xã Phú Xuân",d:"Huyện Nhà Bè"},
+  "phuoc kien":{w:"Xã Phước Kiển",d:"Huyện Nhà Bè"},
+  "phuoc loc":{w:"Xã Phước Lộc",d:"Huyện Nhà Bè"},
+
+  // ══════════════════════════════════════════
+  //  HUYỆN CẦN GIỜ — 6 xã + 1 thị trấn
+  // ══════════════════════════════════════════
+  "an thoi dong":{w:"Xã An Thới Đông",d:"Huyện Cần Giờ"},
+  "binh khanh cg":{w:"Xã Bình Khánh",d:"Huyện Cần Giờ"},
+  "can thanh":{w:"Thị trấn Cần Thạnh",d:"Huyện Cần Giờ"},
+  "long hoa":{w:"Xã Long Hòa",d:"Huyện Cần Giờ"},
+  "ly nhon":{w:"Xã Lý Nhơn",d:"Huyện Cần Giờ"},
+  "tam thon hiep":{w:"Xã Tam Thôn Hiệp",d:"Huyện Cần Giờ"},
+  "thanh an cg":{w:"Xã Thạnh An",d:"Huyện Cần Giờ"},
+};
+
+// Viết tắt quận/huyện → tên đầy đủ
+const DIST_ABBR = {
+  "q1":"Quận 1","q2":"Quận 2","q3":"Quận 3","q4":"Quận 4",
+  "q5":"Quận 5","q6":"Quận 6","q7":"Quận 7","q8":"Quận 8",
+  "q9":"Quận 9","q10":"Quận 10","q11":"Quận 11","q12":"Quận 12",
+  "1":"Quận 1","2":"Quận 2","3":"Quận 3","4":"Quận 4",
+  "5":"Quận 5","6":"Quận 6","7":"Quận 7","8":"Quận 8",
+  "9":"Quận 9","10":"Quận 10","11":"Quận 11","12":"Quận 12",
+  "bt":"Quận Bình Thạnh","binhthanh":"Quận Bình Thạnh","binh thanh":"Quận Bình Thạnh",
+  "binhtan":"Quận Bình Tân","btan":"Quận Bình Tân","binh tan":"Quận Bình Tân",
+  "gv":"Quận Gò Vấp","govap":"Quận Gò Vấp","go vap":"Quận Gò Vấp",
+  "pn":"Quận Phú Nhuận","phunhuan":"Quận Phú Nhuận","phu nhuan":"Quận Phú Nhuận",
+  "tb":"Quận Tân Bình","tanbinh":"Quận Tân Bình","tan binh":"Quận Tân Bình",
+  "tanphu":"Quận Tân Phú","tan phu":"Quận Tân Phú",
+  "td":"Thành phố Thủ Đức","thuduc":"Thành phố Thủ Đức","thu duc":"Thành phố Thủ Đức",
+  "tptd":"Thành phố Thủ Đức","tp thu duc":"Thành phố Thủ Đức","tpthudc":"Thành phố Thủ Đức",
+  "hcm":"TP.HCM","tphcm":"TP.HCM","sg":"TP.HCM","saigon":"TP.HCM","tp hcm":"TP.HCM",
+  "binhchanh":"Huyện Bình Chánh","binh chanh":"Huyện Bình Chánh","bc":"Huyện Bình Chánh",
+  "cangio":"Huyện Cần Giờ","can gio":"Huyện Cần Giờ","cg":"Huyện Cần Giờ",
+  "cucchi":"Huyện Củ Chi","cu chi":"Huyện Củ Chi","cc":"Huyện Củ Chi",
+  "hochmon":"Huyện Hóc Môn","hoc mon":"Huyện Hóc Môn","hm":"Huyện Hóc Môn",
+  "nhabe":"Huyện Nhà Bè","nha be":"Huyện Nhà Bè","nb":"Huyện Nhà Bè",
+  "p1":"Phường 1","p2":"Phường 2","p3":"Phường 3","p4":"Phường 4",
+  "p5":"Phường 5","p6":"Phường 6","p7":"Phường 7","p8":"Phường 8",
+  "p9":"Phường 9","p10":"Phường 10","p11":"Phường 11","p12":"Phường 12",
+  "p13":"Phường 13","p14":"Phường 14","p15":"Phường 15","p16":"Phường 16",
+  "p17":"Phường 17","p18":"Phường 18","p19":"Phường 19","p20":"Phường 20",
+  "p21":"Phường 21","p22":"Phường 22","p23":"Phường 23","p24":"Phường 24",
+  "p25":"Phường 25","p26":"Phường 26","p27":"Phường 27","p28":"Phường 28",
+};
+
+// ════════════════════════════════════════════════════════
+//  DANH MỤC ĐƯỜNG NỔI TIẾNG TP.HCM
+//  Dùng cho tư duy logic: "791" → gợi ý Trần Xuân Soạn, Lê Hồng Phong...
+//  "đông" → Đông Tây, Đông Hưng Thuận...
+// ════════════════════════════════════════════════════════
+const STREET_DB = [
+  // Số nhà lớn hay có (đường dài > 700 số)
+  {n:"Trần Xuân Soạn",    q:"Quận 7",              k:"tran xuan soan"},
+  {n:"Lê Hồng Phong",     q:"Quận 10",             k:"le hong phong"},
+  {n:"Trường Chinh",      q:"Quận Tân Bình",       k:"truong chinh"},
+  {n:"Lê Văn Việt",       q:"Thành phố Thủ Đức",   k:"le van viet"},
+  {n:"Nguyễn Văn Linh",   q:"Quận 7",              k:"nguyen van linh"},
+  {n:"Đinh Tiên Hoàng",   q:"Quận Bình Thạnh",     k:"dinh tien hoang"},
+  {n:"Phan Văn Hớn",      q:"Quận 12",             k:"phan van hon"},
+  {n:"Lê Đức Thọ",        q:"Quận Gò Vấp",         k:"le duc tho"},
+  {n:"Quang Trung",       q:"Quận Gò Vấp",         k:"quang trung"},
+  // Đường bắt đầu "T"
+  {n:"Trần Hưng Đạo",     q:"Quận 1",              k:"tran hung dao"},
+  {n:"Trần Phú",          q:"Quận 5",              k:"tran phu"},
+  {n:"Trần Bình Trọng",   q:"Quận 5",              k:"tran binh trong"},
+  {n:"Trường Sa",         q:"Quận Bình Thạnh",     k:"truong sa"},
+  {n:"Trần Quang Khải",   q:"Quận 1",              k:"tran quang khai"},
+  {n:"Trần Quốc Thảo",    q:"Quận 3",              k:"tran quoc thao"},
+  {n:"Trần Quốc Toản",    q:"Quận 3",              k:"tran quoc toan"},
+  {n:"Tô Hiến Thành",     q:"Quận 10",             k:"to hien thanh"},
+  {n:"Tô Ký",             q:"Quận 12",             k:"to ky"},
+  {n:"Tân Kỳ Tân Quý",    q:"Quận Tân Phú",        k:"tan ky tan quy"},
+  {n:"Tân Hóa",           q:"Quận 11",             k:"tan hoa"},
+  // Đường bắt đầu "N"
+  {n:"Nguyễn Văn Cừ",     q:"Quận 5",              k:"nguyen van cu"},
+  {n:"Nguyễn Trãi",       q:"Quận 1",              k:"nguyen trai"},
+  {n:"Nguyễn Kiệm",       q:"Quận Phú Nhuận",      k:"nguyen kiem"},
+  {n:"Nguyễn Thị Minh Khai",q:"Quận 3",            k:"nguyen thi minh khai"},
+  {n:"Nguyễn Đình Chiểu", q:"Quận 3",              k:"nguyen dinh chieu"},
+  {n:"Nguyễn Oanh",       q:"Quận Gò Vấp",         k:"nguyen oanh"},
+  {n:"Nguyễn Hữu Thọ",    q:"Quận 7",              k:"nguyen huu tho"},
+  {n:"Nguyễn Tất Thành",  q:"Quận 4",              k:"nguyen tat thanh"},
+  {n:"Nguyễn Xí",         q:"Quận Bình Thạnh",     k:"nguyen xi"},
+  {n:"Nơ Trang Long",     q:"Quận Bình Thạnh",     k:"no trang long"},
+  // Đường bắt đầu "H"
+  {n:"Hồng Hà",           q:"Quận Tân Bình",       k:"hong ha"},
+  {n:"Hoàng Văn Thụ",     q:"Quận Tân Bình",       k:"hoang van thu"},
+  {n:"Hoàng Diệu 2",      q:"Thành phố Thủ Đức",   k:"hoang dieu 2"},
+  {n:"Huỳnh Tấn Phát",    q:"Quận 7",              k:"huynh tan phat"},
+  {n:"Hậu Giang",         q:"Quận 6",              k:"hau giang"},
+  // Đường bắt đầu "L"
+  {n:"Lê Văn Lương",      q:"Quận 7",              k:"le van luong"},
+  {n:"Lý Thường Kiệt",    q:"Quận 10",             k:"ly thuong kiet"},
+  {n:"Lê Lợi",            q:"Quận 1",              k:"le loi"},
+  {n:"Lê Lai",            q:"Quận 1",              k:"le lai"},
+  {n:"Lê Văn Sỹ",         q:"Quận Tân Bình",       k:"le van sy"},
+  {n:"Lương Định Của",    q:"Thành phố Thủ Đức",   k:"luong dinh cua"},
+  // Đường bắt đầu "Đ"
+  {n:"Đinh Bộ Lĩnh",      q:"Quận Bình Thạnh",     k:"dinh bo linh"},
+  {n:"Đồng Khởi",         q:"Quận 1",              k:"dong khoi"},
+  {n:"Đông Tây",          q:"Huyện Củ Chi",        k:"dong tay"},
+  {n:"Đường 3 Tháng 2",   q:"Quận 10",             k:"3 thang 2"},
+  // Đường bắt đầu "P"
+  {n:"Phạm Văn Đồng",     q:"Quận Bình Thạnh",     k:"pham van dong"},
+  {n:"Phạm Hùng",         q:"Quận Bình Chánh",     k:"pham hung"},
+  {n:"Phan Đình Phùng",   q:"Quận Phú Nhuận",      k:"phan dinh phung"},
+  {n:"Phan Xích Long",    q:"Quận Phú Nhuận",      k:"phan xich long"},
+  // Đường bắt đầu "C"
+  {n:"Cách Mạng Tháng 8", q:"Quận 3",              k:"cach mang thang 8"},
+  {n:"Cộng Hòa",          q:"Quận Tân Bình",       k:"cong hoa"},
+  // Đường bắt đầu "V"
+  {n:"Võ Văn Ngân",       q:"Thành phố Thủ Đức",   k:"vo van ngan"},
+  {n:"Võ Thị Sáu",        q:"Quận 3",              k:"vo thi sau"},
+  {n:"Vũ Tùng",           q:"Quận Bình Thạnh",     k:"vu tung"},
+  // Đường bắt đầu "B"
+  {n:"Bùi Viện",          q:"Quận 1",              k:"bui vien"},
+  {n:"Bình Long",         q:"Quận Tân Phú",        k:"binh long"},
+  {n:"Ba Tháng Hai",      q:"Quận 10",             k:"ba thang hai"},
+  // Đường bắt đầu "K"
+  {n:"Kha Vạn Cân",       q:"Thành phố Thủ Đức",   k:"kha van can"},
+  {n:"Kinh Dương Vương",  q:"Quận 6",              k:"kinh duong vuong"},
+  // Đường bắt đầu "S"
+  {n:"Sư Vạn Hạnh",       q:"Quận 10",             k:"su van hanh"},
+  // Đường bắt đầu "M"
+  {n:"Mạc Thị Bưởi",      q:"Quận 1",              k:"mac thi buoi"},
+];
+
+// Index ngược: keyword → danh sách đường
+const STREET_IDX = {};
+STREET_DB.forEach(s=>{
+  const k=s.k;
+  // Index từng prefix từ 2 ký tự trở lên
+  for(let i=2;i<=k.length;i++){
+    const pref=k.slice(0,i);
+    if(!STREET_IDX[pref]) STREET_IDX[pref]=[];
+    STREET_IDX[pref].push(s);
+  }
+  // Index từng từ riêng lẻ
+  k.split(" ").forEach(w=>{
+    if(w.length>=2){
+      if(!STREET_IDX[w]) STREET_IDX[w]=[];
+      if(!STREET_IDX[w].includes(s)) STREET_IDX[w].push(s);
+    }
+  });
+});
+  "ben thanh":{w:"Phường Bến Thành",d:"Quận 1"},
+  "cau kho":{w:"Phường Cầu Kho",d:"Quận 1"},
+  "cau ong lanh":{w:"Phường Cầu Ông Lãnh",d:"Quận 1"},
+  "co giang":{w:"Phường Cô Giang",d:"Quận 1"},
+  "da kao":{w:"Phường Đa Kao",d:"Quận 1"},
+  "nguyen cu trinh":{w:"Phường Nguyễn Cư Trinh",d:"Quận 1"},
+  "nguyen thai binh":{w:"Phường Nguyễn Thái Bình",d:"Quận 1"},
+  "pham ngu lao":{w:"Phường Phạm Ngũ Lão",d:"Quận 1"},
+  "tan dinh":{w:"Phường Tân Định",d:"Quận 1"},
+
+  // ══ QUẬN 3 (14 phường) ══
+  "phuong 01 q3":{w:"Phường 1",d:"Quận 3"},
+  "phuong 02 q3":{w:"Phường 2",d:"Quận 3"},
+  "phuong 03 q3":{w:"Phường 3",d:"Quận 3"},
+  "phuong 04 q3":{w:"Phường 4",d:"Quận 3"},
+  "phuong 05 q3":{w:"Phường 5",d:"Quận 3"},
+  "phuong 07 q3":{w:"Phường 7",d:"Quận 3"},
+  "phuong 08 q3":{w:"Phường 8",d:"Quận 3"},
+  "phuong 09 q3":{w:"Phường 9",d:"Quận 3"},
+  "phuong 10 q3":{w:"Phường 10",d:"Quận 3"},
+  "phuong 11 q3":{w:"Phường 11",d:"Quận 3"},
+  "phuong 12 q3":{w:"Phường 12",d:"Quận 3"},
+  "phuong 13 q3":{w:"Phường 13",d:"Quận 3"},
+  "phuong 14 q3":{w:"Phường 14",d:"Quận 3"},
+  "vo thi sau":{w:"Phường Võ Thị Sáu",d:"Quận 3"},
+
+  // ══ QUẬN 4 (15 phường) ══
+  "phuong 01 q4":{w:"Phường 1",d:"Quận 4"},
+  "phuong 02 q4":{w:"Phường 2",d:"Quận 4"},
+  "phuong 03 q4":{w:"Phường 3",d:"Quận 4"},
+  "phuong 04 q4":{w:"Phường 4",d:"Quận 4"},
+  "phuong 06 q4":{w:"Phường 6",d:"Quận 4"},
+  "phuong 08 q4":{w:"Phường 8",d:"Quận 4"},
+  "phuong 09 q4":{w:"Phường 9",d:"Quận 4"},
+  "phuong 10 q4":{w:"Phường 10",d:"Quận 4"},
+  "phuong 13 q4":{w:"Phường 13",d:"Quận 4"},
+  "phuong 14 q4":{w:"Phường 14",d:"Quận 4"},
+  "phuong 15 q4":{w:"Phường 15",d:"Quận 4"},
+  "phuong 16 q4":{w:"Phường 16",d:"Quận 4"},
+  "phuong 18 q4":{w:"Phường 18",d:"Quận 4"},
+
+  // ══ QUẬN 5 (15 phường) ══
+  "phuong 01 q5":{w:"Phường 1",d:"Quận 5"},
+  "phuong 02 q5":{w:"Phường 2",d:"Quận 5"},
+  "phuong 03 q5":{w:"Phường 3",d:"Quận 5"},
+  "phuong 04 q5":{w:"Phường 4",d:"Quận 5"},
+  "phuong 05 q5":{w:"Phường 5",d:"Quận 5"},
+  "phuong 06 q5":{w:"Phường 6",d:"Quận 5"},
+  "phuong 07 q5":{w:"Phường 7",d:"Quận 5"},
+  "phuong 08 q5":{w:"Phường 8",d:"Quận 5"},
+  "phuong 09 q5":{w:"Phường 9",d:"Quận 5"},
+  "phuong 10 q5":{w:"Phường 10",d:"Quận 5"},
+  "phuong 11 q5":{w:"Phường 11",d:"Quận 5"},
+  "phuong 12 q5":{w:"Phường 12",d:"Quận 5"},
+  "phuong 13 q5":{w:"Phường 13",d:"Quận 5"},
+  "phuong 14 q5":{w:"Phường 14",d:"Quận 5"},
+  "phuong 15 q5":{w:"Phường 15",d:"Quận 5"},
+
+  // ══ QUẬN 6 (14 phường) ══
+  "phuong 01 q6":{w:"Phường 1",d:"Quận 6"},
+  "phuong 02 q6":{w:"Phường 2",d:"Quận 6"},
+  "phuong 03 q6":{w:"Phường 3",d:"Quận 6"},
+  "phuong 04 q6":{w:"Phường 4",d:"Quận 6"},
+  "phuong 05 q6":{w:"Phường 5",d:"Quận 6"},
+  "phuong 06 q6":{w:"Phường 6",d:"Quận 6"},
+  "phuong 07 q6":{w:"Phường 7",d:"Quận 6"},
+  "phuong 08 q6":{w:"Phường 8",d:"Quận 6"},
+  "phuong 09 q6":{w:"Phường 9",d:"Quận 6"},
+  "phuong 10 q6":{w:"Phường 10",d:"Quận 6"},
+  "phuong 11 q6":{w:"Phường 11",d:"Quận 6"},
+  "phuong 12 q6":{w:"Phường 12",d:"Quận 6"},
+  "phuong 13 q6":{w:"Phường 13",d:"Quận 6"},
+  "phuong 14 q6":{w:"Phường 14",d:"Quận 6"},
+
+  // ══ QUẬN 7 (10 phường) ══
+  "binh thuan q7":{w:"Phường Bình Thuận",d:"Quận 7"},
+  "phu my":{w:"Phường Phú Mỹ",d:"Quận 7"},
+  "tan hung q7":{w:"Phường Tân Hưng",d:"Quận 7"},
+  "tan kieng":{w:"Phường Tân Kiểng",d:"Quận 7"},
+  "tan phong q7":{w:"Phường Tân Phong",d:"Quận 7"},
+  "tan phu q7":{w:"Phường Tân Phú",d:"Quận 7"},
+  "tan quy":{w:"Phường Tân Quy",d:"Quận 7"},
+  "tan thuan dong":{w:"Phường Tân Thuận Đông",d:"Quận 7"},
+  "tan thuan tay":{w:"Phường Tân Thuận Tây",d:"Quận 7"},
+
+  // ══ QUẬN 8 (16 phường) ══
+  "phuong 01 q8":{w:"Phường 1",d:"Quận 8"},
+  "phuong 02 q8":{w:"Phường 2",d:"Quận 8"},
+  "phuong 03 q8":{w:"Phường 3",d:"Quận 8"},
+  "phuong 04 q8":{w:"Phường 4",d:"Quận 8"},
+  "phuong 05 q8":{w:"Phường 5",d:"Quận 8"},
+  "phuong 06 q8":{w:"Phường 6",d:"Quận 8"},
+  "phuong 07 q8":{w:"Phường 7",d:"Quận 8"},
+  "phuong 08 q8":{w:"Phường 8",d:"Quận 8"},
+  "phuong 09 q8":{w:"Phường 9",d:"Quận 8"},
+  "phuong 10 q8":{w:"Phường 10",d:"Quận 8"},
+  "phuong 11 q8":{w:"Phường 11",d:"Quận 8"},
+  "phuong 12 q8":{w:"Phường 12",d:"Quận 8"},
+  "phuong 13 q8":{w:"Phường 13",d:"Quận 8"},
+  "phuong 14 q8":{w:"Phường 14",d:"Quận 8"},
+  "phuong 15 q8":{w:"Phường 15",d:"Quận 8"},
+  "phuong 16 q8":{w:"Phường 16",d:"Quận 8"},
+
+  // ══ QUẬN 10 (15 phường) ══
+  "phuong 01 q10":{w:"Phường 1",d:"Quận 10"},
+  "phuong 02 q10":{w:"Phường 2",d:"Quận 10"},
+  "phuong 03 q10":{w:"Phường 3",d:"Quận 10"},
+  "phuong 04 q10":{w:"Phường 4",d:"Quận 10"},
+  "phuong 05 q10":{w:"Phường 5",d:"Quận 10"},
+  "phuong 06 q10":{w:"Phường 6",d:"Quận 10"},
+  "phuong 07 q10":{w:"Phường 7",d:"Quận 10"},
+  "phuong 08 q10":{w:"Phường 8",d:"Quận 10"},
+  "phuong 09 q10":{w:"Phường 9",d:"Quận 10"},
+  "phuong 10 q10":{w:"Phường 10",d:"Quận 10"},
+  "phuong 11 q10":{w:"Phường 11",d:"Quận 10"},
+  "phuong 12 q10":{w:"Phường 12",d:"Quận 10"},
+  "phuong 13 q10":{w:"Phường 13",d:"Quận 10"},
+  "phuong 14 q10":{w:"Phường 14",d:"Quận 10"},
+  "phuong 15 q10":{w:"Phường 15",d:"Quận 10"},
+
+  // ══ QUẬN 11 (16 phường) ══
+  "phuong 01 q11":{w:"Phường 1",d:"Quận 11"},
+  "phuong 02 q11":{w:"Phường 2",d:"Quận 11"},
+  "phuong 03 q11":{w:"Phường 3",d:"Quận 11"},
+  "phuong 04 q11":{w:"Phường 4",d:"Quận 11"},
+  "phuong 05 q11":{w:"Phường 5",d:"Quận 11"},
+  "phuong 06 q11":{w:"Phường 6",d:"Quận 11"},
+  "phuong 07 q11":{w:"Phường 7",d:"Quận 11"},
+  "phuong 08 q11":{w:"Phường 8",d:"Quận 11"},
+  "phuong 09 q11":{w:"Phường 9",d:"Quận 11"},
+  "phuong 10 q11":{w:"Phường 10",d:"Quận 11"},
+  "phuong 11 q11":{w:"Phường 11",d:"Quận 11"},
+  "phuong 12 q11":{w:"Phường 12",d:"Quận 11"},
+  "phuong 13 q11":{w:"Phường 13",d:"Quận 11"},
+  "phuong 14 q11":{w:"Phường 14",d:"Quận 11"},
+  "phuong 15 q11":{w:"Phường 15",d:"Quận 11"},
+  "phuong 16 q11":{w:"Phường 16",d:"Quận 11"},
+
+  // ══ QUẬN 12 (11 phường) ══
+  "an phu dong":{w:"Phường An Phú Đông",d:"Quận 12"},
+  "dong hung thuan":{w:"Phường Đông Hưng Thuận",d:"Quận 12"},
+  "hiep thanh":{w:"Phường Hiệp Thành",d:"Quận 12"},
+  "tan chanh hiep":{w:"Phường Tân Chánh Hiệp",d:"Quận 12"},
+  "tan hung thuan":{w:"Phường Tân Hưng Thuận",d:"Quận 12"},
+  "tan thoi hiep":{w:"Phường Tân Thới Hiệp",d:"Quận 12"},
+  "tan thoi nhat":{w:"Phường Tân Thới Nhất",d:"Quận 12"},
+  "thanh loc":{w:"Phường Thạnh Lộc",d:"Quận 12"},
+  "thanh xuan":{w:"Phường Thạnh Xuân",d:"Quận 12"},
+  "trung my tay":{w:"Phường Trung Mỹ Tây",d:"Quận 12"},
+  "duc nhuan":{w:"Phường Đức Nhuận",d:"Quận 12"},
+
+  // ══ QUẬN BÌNH THẠNH (20 phường) ══
+  "phuong 01 bt":{w:"Phường 1",d:"Quận Bình Thạnh"},
+  "phuong 02 bt":{w:"Phường 2",d:"Quận Bình Thạnh"},
+  "phuong 03 bt":{w:"Phường 3",d:"Quận Bình Thạnh"},
+  "phuong 05 bt":{w:"Phường 5",d:"Quận Bình Thạnh"},
+  "phuong 06 bt":{w:"Phường 6",d:"Quận Bình Thạnh"},
+  "phuong 07 bt":{w:"Phường 7",d:"Quận Bình Thạnh"},
+  "phuong 11 bt":{w:"Phường 11",d:"Quận Bình Thạnh"},
+  "phuong 12 bt":{w:"Phường 12",d:"Quận Bình Thạnh"},
+  "phuong 13 bt":{w:"Phường 13",d:"Quận Bình Thạnh"},
+  "phuong 14 bt":{w:"Phường 14",d:"Quận Bình Thạnh"},
+  "phuong 15 bt":{w:"Phường 15",d:"Quận Bình Thạnh"},
+  "phuong 17 bt":{w:"Phường 17",d:"Quận Bình Thạnh"},
+  "phuong 19 bt":{w:"Phường 19",d:"Quận Bình Thạnh"},
+  "phuong 21 bt":{w:"Phường 21",d:"Quận Bình Thạnh"},
+  "phuong 22 bt":{w:"Phường 22",d:"Quận Bình Thạnh"},
+  "phuong 24 bt":{w:"Phường 24",d:"Quận Bình Thạnh"},
+  "phuong 25 bt":{w:"Phường 25",d:"Quận Bình Thạnh"},
+  "phuong 26 bt":{w:"Phường 26",d:"Quận Bình Thạnh"},
+  "phuong 27 bt":{w:"Phường 27",d:"Quận Bình Thạnh"},
+  "phuong 28 bt":{w:"Phường 28",d:"Quận Bình Thạnh"},
+  "binh loi":{w:"Phường Bình Lợi",d:"Quận Bình Thạnh"},
+
+  // ══ QUẬN TÂN BÌNH (15 phường) ══
+  "phuong 01 tanbinh":{w:"Phường 1",d:"Quận Tân Bình"},
+  "phuong 02 tanbinh":{w:"Phường 2",d:"Quận Tân Bình"},
+  "phuong 03 tanbinh":{w:"Phường 3",d:"Quận Tân Bình"},
+  "phuong 04 tanbinh":{w:"Phường 4",d:"Quận Tân Bình"},
+  "phuong 05 tanbinh":{w:"Phường 5",d:"Quận Tân Bình"},
+  "phuong 06 tanbinh":{w:"Phường 6",d:"Quận Tân Bình"},
+  "phuong 07 tanbinh":{w:"Phường 7",d:"Quận Tân Bình"},
+  "phuong 08 tanbinh":{w:"Phường 8",d:"Quận Tân Bình"},
+  "phuong 09 tanbinh":{w:"Phường 9",d:"Quận Tân Bình"},
+  "phuong 10 tanbinh":{w:"Phường 10",d:"Quận Tân Bình"},
+  "phuong 11 tanbinh":{w:"Phường 11",d:"Quận Tân Bình"},
+  "phuong 12 tanbinh":{w:"Phường 12",d:"Quận Tân Bình"},
+  "phuong 13 tanbinh":{w:"Phường 13",d:"Quận Tân Bình"},
+  "phuong 14 tanbinh":{w:"Phường 14",d:"Quận Tân Bình"},
+  "phuong 15 tanbinh":{w:"Phường 15",d:"Quận Tân Bình"},
+  "tan son hoa":{w:"Phường Tân Sơn Hòa",d:"Quận Tân Bình"},
+  "phu tho hoa":{w:"Phường Phú Thọ Hòa",d:"Quận Tân Bình"},
+  "phu tho q tb":{w:"Phường Phú Thọ",d:"Quận Tân Bình"},
+
+  // ══ QUẬN TÂN PHÚ (11 phường) ══
+  "hoa thanh":{w:"Phường Hòa Thạnh",d:"Quận Tân Phú"},
+  "hiep tan":{w:"Phường Hiệp Tân",d:"Quận Tân Phú"},
+  "phu tho q tp":{w:"Phường Phú Thọ",d:"Quận Tân Phú"},
+  "phu trung":{w:"Phường Phú Trung",d:"Quận Tân Phú"},
+  "phu thanh":{w:"Phường Phú Thạnh",d:"Quận Tân Phú"},
+  "son ky":{w:"Phường Sơn Kỳ",d:"Quận Tân Phú"},
+  "tan quy q tp":{w:"Phường Tân Quý",d:"Quận Tân Phú"},
+  "tan son nhi":{w:"Phường Tân Sơn Nhì",d:"Quận Tân Phú"},
+  "tan thanh q tp":{w:"Phường Tân Thành",d:"Quận Tân Phú"},
+  "tan thoi hoa":{w:"Phường Tân Thới Hòa",d:"Quận Tân Phú"},
+  "tay thanh":{w:"Phường Tây Thạnh",d:"Quận Tân Phú"},
+
+  // ══ QUẬN GÒ VẤP (16 phường) ══
+  "phuong 01 gv":{w:"Phường 1",d:"Quận Gò Vấp"},
+  "phuong 03 gv":{w:"Phường 3",d:"Quận Gò Vấp"},
+  "phuong 04 gv":{w:"Phường 4",d:"Quận Gò Vấp"},
+  "phuong 05 gv":{w:"Phường 5",d:"Quận Gò Vấp"},
+  "phuong 06 gv":{w:"Phường 6",d:"Quận Gò Vấp"},
+  "phuong 07 gv":{w:"Phường 7",d:"Quận Gò Vấp"},
+  "phuong 08 gv":{w:"Phường 8",d:"Quận Gò Vấp"},
+  "phuong 09 gv":{w:"Phường 9",d:"Quận Gò Vấp"},
+  "phuong 10 gv":{w:"Phường 10",d:"Quận Gò Vấp"},
+  "phuong 11 gv":{w:"Phường 11",d:"Quận Gò Vấp"},
+  "phuong 12 gv":{w:"Phường 12",d:"Quận Gò Vấp"},
+  "phuong 13 gv":{w:"Phường 13",d:"Quận Gò Vấp"},
+  "phuong 14 gv":{w:"Phường 14",d:"Quận Gò Vấp"},
+  "phuong 15 gv":{w:"Phường 15",d:"Quận Gò Vấp"},
+  "phuong 16 gv":{w:"Phường 16",d:"Quận Gò Vấp"},
+  "phuong 17 gv":{w:"Phường 17",d:"Quận Gò Vấp"},
+  "hanh thong":{w:"Phường Hạnh Thông",d:"Quận Gò Vấp"},
+  "hanh thong tay":{w:"Phường Hạnh Thông Tây",d:"Quận Gò Vấp"},
+
+  // ══ QUẬN PHÚ NHUẬN (17 phường) ══
+  "phuong 01 pn":{w:"Phường 1",d:"Quận Phú Nhuận"},
+  "phuong 02 pn":{w:"Phường 2",d:"Quận Phú Nhuận"},
+  "phuong 03 pn":{w:"Phường 3",d:"Quận Phú Nhuận"},
+  "phuong 04 pn":{w:"Phường 4",d:"Quận Phú Nhuận"},
+  "phuong 05 pn":{w:"Phường 5",d:"Quận Phú Nhuận"},
+  "phuong 07 pn":{w:"Phường 7",d:"Quận Phú Nhuận"},
+  "phuong 08 pn":{w:"Phường 8",d:"Quận Phú Nhuận"},
+  "phuong 09 pn":{w:"Phường 9",d:"Quận Phú Nhuận"},
+  "phuong 10 pn":{w:"Phường 10",d:"Quận Phú Nhuận"},
+  "phuong 11 pn":{w:"Phường 11",d:"Quận Phú Nhuận"},
+  "phuong 13 pn":{w:"Phường 13",d:"Quận Phú Nhuận"},
+  "phuong 14 pn":{w:"Phường 14",d:"Quận Phú Nhuận"},
+  "phuong 15 pn":{w:"Phường 15",d:"Quận Phú Nhuận"},
+  "phuong 17 pn":{w:"Phường 17",d:"Quận Phú Nhuận"},
+
+  // ══ QUẬN BÌNH TÂN (10 phường) ══
+  "binh hung hoa":{w:"Phường Bình Hưng Hòa",d:"Quận Bình Tân"},
+  "binh hung hoa a":{w:"Phường Bình Hưng Hòa A",d:"Quận Bình Tân"},
+  "binh hung hoa b":{w:"Phường Bình Hưng Hòa B",d:"Quận Bình Tân"},
+  "binh tri dong":{w:"Phường Bình Trị Đông",d:"Quận Bình Tân"},
+  "binh tri dong a":{w:"Phường Bình Trị Đông A",d:"Quận Bình Tân"},
+  "binh tri dong b":{w:"Phường Bình Trị Đông B",d:"Quận Bình Tân"},
+  "tan tao":{w:"Phường Tân Tạo",d:"Quận Bình Tân"},
+  "tan tao a":{w:"Phường Tân Tạo A",d:"Quận Bình Tân"},
+  "an lac":{w:"Phường An Lạc",d:"Quận Bình Tân"},
+  "an lac a":{w:"Phường An Lạc A",d:"Quận Bình Tân"},
+
+  // ══ THÀNH PHỐ THỦ ĐỨC (34 phường — Q2+Q9+Q.ThủĐức cũ) ══
+  // Cựu Quận Thủ Đức
+  "linh chieu":{w:"Phường Linh Chiểu",d:"Thành phố Thủ Đức"},
+  "linh dong":{w:"Phường Linh Đông",d:"Thành phố Thủ Đức"},
+  "linh tay":{w:"Phường Linh Tây",d:"Thành phố Thủ Đức"},
+  "linh trung":{w:"Phường Linh Trung",d:"Thành phố Thủ Đức"},
+  "linh xuan":{w:"Phường Linh Xuân",d:"Thành phố Thủ Đức"},
+  "binh chieu":{w:"Phường Bình Chiểu",d:"Thành phố Thủ Đức"},
+  "binh tho":{w:"Phường Bình Thọ",d:"Thành phố Thủ Đức"},
+  "hiep binh chanh":{w:"Phường Hiệp Bình Chánh",d:"Thành phố Thủ Đức"},
+  "hiep binh phuoc":{w:"Phường Hiệp Bình Phước",d:"Thành phố Thủ Đức"},
+  "tam binh":{w:"Phường Tam Bình",d:"Thành phố Thủ Đức"},
+  "tam phu":{w:"Phường Tam Phú",d:"Thành phố Thủ Đức"},
+  "truong tho":{w:"Phường Trường Thọ",d:"Thành phố Thủ Đức"},
+  // Cựu Quận 2
+  "an khanh":{w:"Phường An Khánh",d:"Thành phố Thủ Đức"},
+  "an loi dong":{w:"Phường An Lợi Đông",d:"Thành phố Thủ Đức"},
+  "an phu q2":{w:"Phường An Phú",d:"Thành phố Thủ Đức"},
+  "binh an q2":{w:"Phường Bình An",d:"Thành phố Thủ Đức"},
+  "binh khanh":{w:"Phường Bình Khánh",d:"Thành phố Thủ Đức"},
+  "binh trung dong":{w:"Phường Bình Trưng Đông",d:"Thành phố Thủ Đức"},
+  "binh trung tay":{w:"Phường Bình Trưng Tây",d:"Thành phố Thủ Đức"},
+  "cat lai":{w:"Phường Cát Lái",d:"Thành phố Thủ Đức"},
+  "thanh my loi":{w:"Phường Thạnh Mỹ Lợi",d:"Thành phố Thủ Đức"},
+  "thu thiem":{w:"Phường Thủ Thiêm",d:"Thành phố Thủ Đức"},
+  "thai my q2":{w:"Phường Thái Mỹ",d:"Thành phố Thủ Đức"},
+  // Cựu Quận 9
+  "hiep phu":{w:"Phường Hiệp Phú",d:"Thành phố Thủ Đức"},
+  "long binh":{w:"Phường Long Bình",d:"Thành phố Thủ Đức"},
+  "long phuoc":{w:"Phường Long Phước",d:"Thành phố Thủ Đức"},
+  "long thanh my":{w:"Phường Long Thạnh Mỹ",d:"Thành phố Thủ Đức"},
+  "long truong":{w:"Phường Long Trường",d:"Thành phố Thủ Đức"},
+  "phuoc binh":{w:"Phường Phước Bình",d:"Thành phố Thủ Đức"},
+  "phuoc long a":{w:"Phường Phước Long A",d:"Thành phố Thủ Đức"},
+  "phuoc long b":{w:"Phường Phước Long B",d:"Thành phố Thủ Đức"},
+  "phu huu":{w:"Phường Phú Hữu",d:"Thành phố Thủ Đức"},
+  "tang nhon phu a":{w:"Phường Tăng Nhơn Phú A",d:"Thành phố Thủ Đức"},
+  "tang nhon phu b":{w:"Phường Tăng Nhơn Phú B",d:"Thành phố Thủ Đức"},
+  "truong thanh":{w:"Phường Trường Thạnh",d:"Thành phố Thủ Đức"},
+
+  // ══ HUYỆN BÌNH CHÁNH (16 xã+TT) ══
+  "binh chanh tt":{w:"Thị trấn Tân Túc",d:"Huyện Bình Chánh"},
+  "binh hung":{w:"Xã Bình Hưng",d:"Huyện Bình Chánh"},
+  "binh loi bc":{w:"Xã Bình Lợi",d:"Huyện Bình Chánh"},
+  "da phuoc":{w:"Xã Đa Phước",d:"Huyện Bình Chánh"},
+  "hung long":{w:"Xã Hưng Long",d:"Huyện Bình Chánh"},
+  "le minh xuan":{w:"Xã Lê Minh Xuân",d:"Huyện Bình Chánh"},
+  "pham van hai":{w:"Xã Phạm Văn Hai",d:"Huyện Bình Chánh"},
+  "phong phu":{w:"Xã Phong Phú",d:"Huyện Bình Chánh"},
+  "qui duc":{w:"Xã Quy Đức",d:"Huyện Bình Chánh"},
+  "tan kien":{w:"Xã Tân Kiên",d:"Huyện Bình Chánh"},
+  "tan nhat":{w:"Xã Tân Nhựt",d:"Huyện Bình Chánh"},
+  "tan quy tay":{w:"Xã Tân Quý Tây",d:"Huyện Bình Chánh"},
+  "tan tuc":{w:"Thị trấn Tân Túc",d:"Huyện Bình Chánh"},
+  "vinh loc a":{w:"Xã Vĩnh Lộc A",d:"Huyện Bình Chánh"},
+  "vinh loc b":{w:"Xã Vĩnh Lộc B",d:"Huyện Bình Chánh"},
+
+  // ══ HUYỆN HÓC MÔN (11 xã+TT) ══
+  "hoc mon tt":{w:"Thị trấn Hóc Môn",d:"Huyện Hóc Môn"},
+  "ba diem":{w:"Xã Bà Điểm",d:"Huyện Hóc Môn"},
+  "dong thanh hm":{w:"Xã Đông Thạnh",d:"Huyện Hóc Môn"},
+  "nhi binh":{w:"Xã Nhị Bình",d:"Huyện Hóc Môn"},
+  "tan hiep hm":{w:"Xã Tân Hiệp",d:"Huyện Hóc Môn"},
+  "tan thoi nhi":{w:"Xã Tân Thới Nhì",d:"Huyện Hóc Môn"},
+  "tan xuan":{w:"Xã Tân Xuân",d:"Huyện Hóc Môn"},
+  "thoi tam thon":{w:"Xã Thới Tam Thôn",d:"Huyện Hóc Môn"},
+  "trung chanh":{w:"Xã Trung Chánh",d:"Huyện Hóc Môn"},
+  "xuan thoi dong":{w:"Xã Xuân Thới Đông",d:"Huyện Hóc Môn"},
+  "xuan thoi son":{w:"Xã Xuân Thới Sơn",d:"Huyện Hóc Môn"},
+  "xuan thoi thuong":{w:"Xã Xuân Thới Thượng",d:"Huyện Hóc Môn"},
+
+  // ══ HUYỆN CỦ CHI (21 xã+TT) ══
+  "cu chi tt":{w:"Thị trấn Củ Chi",d:"Huyện Củ Chi"},
+  "an nhon tay":{w:"Xã An Nhơn Tây",d:"Huyện Củ Chi"},
+  "an phu cc":{w:"Xã An Phú",d:"Huyện Củ Chi"},
+  "binh my":{w:"Xã Bình Mỹ",d:"Huyện Củ Chi"},
+  "hoa my":{w:"Xã Hòa Mỹ",d:"Huyện Củ Chi"},
+  "nhuon duc":{w:"Xã Nhuận Đức",d:"Huyện Củ Chi"},
+  "pham van coi":{w:"Xã Phạm Văn Cội",d:"Huyện Củ Chi"},
+  "phu hoa dong":{w:"Xã Phú Hòa Đông",d:"Huyện Củ Chi"},
+  "phu my hung cc":{w:"Xã Phú Mỹ Hưng",d:"Huyện Củ Chi"},
+  "tan an hoi":{w:"Xã Tân An Hội",d:"Huyện Củ Chi"},
+  "tan phu trung":{w:"Xã Tân Phú Trung",d:"Huyện Củ Chi"},
+  "tan thanh dong":{w:"Xã Tân Thạnh Đông",d:"Huyện Củ Chi"},
+  "tan thanh tay":{w:"Xã Tân Thạnh Tây",d:"Huyện Củ Chi"},
+  "tan thong hoi":{w:"Xã Tân Thông Hội",d:"Huyện Củ Chi"},
+  "thai my":{w:"Xã Thái Mỹ",d:"Huyện Củ Chi"},
+  "trung an":{w:"Xã Trung An",d:"Huyện Củ Chi"},
+  "trung lap ha":{w:"Xã Trung Lập Hạ",d:"Huyện Củ Chi"},
+  "trung lap thuong":{w:"Xã Trung Lập Thượng",d:"Huyện Củ Chi"},
+
+  // ══ HUYỆN NHÀ BÈ (7 xã+TT) ══
+  "nha be tt":{w:"Thị trấn Nhà Bè",d:"Huyện Nhà Bè"},
+  "hiep phuoc":{w:"Xã Hiệp Phước",d:"Huyện Nhà Bè"},
+  "long thoi":{w:"Xã Long Thới",d:"Huyện Nhà Bè"},
+  "nhon duc":{w:"Xã Nhơn Đức",d:"Huyện Nhà Bè"},
+  "phuoc kien":{w:"Xã Phước Kiển",d:"Huyện Nhà Bè"},
+  "phuoc loc":{w:"Xã Phước Lộc",d:"Huyện Nhà Bè"},
+
+  // ══ HUYỆN CẦN GIỜ (7 xã+TT) ══
+  "can gio tt":{w:"Thị trấn Cần Thạnh",d:"Huyện Cần Giờ"},
+  "an thoi dong":{w:"Xã An Thới Đông",d:"Huyện Cần Giờ"},
+  "binh khanh cg":{w:"Xã Bình Khánh",d:"Huyện Cần Giờ"},
+  "can thanh":{w:"Thị trấn Cần Thạnh",d:"Huyện Cần Giờ"},
+  "long hoa":{w:"Xã Long Hòa",d:"Huyện Cần Giờ"},
+  "ly nhon":{w:"Xã Lý Nhơn",d:"Huyện Cần Giờ"},
+  "tam thon hiep":{w:"Xã Tam Thôn Hiệp",d:"Huyện Cần Giờ"},
+  "thanh an cg":{w:"Xã Thạnh An",d:"Huyện Cần Giờ"},
+};
+
+// ══ Tên cũ/biệt danh → tên chính xác ══
+const WARD_ALIAS = {
+  // Phường đã đổi tên / sáp nhập
+  "an hoi dong":{w:"Phường An Hội Đông",d:"Huyện Củ Chi"},
+  "binh hung hoa":{w:"Phường Bình Hưng Hòa",d:"Quận Bình Tân"},
+  "phu my hung":{w:"Phường Tân Phong",d:"Quận 7"},
+  "binh chanh":{w:"Xã Bình Chánh",d:"Huyện Bình Chánh"},
+  // Alias không dấu hay gặp
+  "an phu":{w:"Phường An Phú",d:"Thành phố Thủ Đức"},
+  "an phu dong":{w:"Phường An Phú Đông",d:"Quận 12"},
+  "binh an":{w:"Phường Bình An",d:"Thành phố Thủ Đức"},
+};
+
+// Viết tắt quận/huyện → tên đầy đủ
+const DIST_ABBR = {
+  "q1":"Quận 1","q2":"Quận 2","q3":"Quận 3","q4":"Quận 4",
+  "q5":"Quận 5","q6":"Quận 6","q7":"Quận 7","q8":"Quận 8",
+  "q9":"Quận 9","q10":"Quận 10","q11":"Quận 11","q12":"Quận 12",
+  "1":"Quận 1","2":"Quận 2","3":"Quận 3","4":"Quận 4",
+  "5":"Quận 5","6":"Quận 6","7":"Quận 7","8":"Quận 8",
+  "9":"Quận 9","10":"Quận 10","11":"Quận 11","12":"Quận 12",
+  "bt":"Quận Bình Thạnh","binhthanh":"Quận Bình Thạnh",
+  "binhtan":"Quận Bình Tân","btan":"Quận Bình Tân","binh tan":"Quận Bình Tân",
+  "gv":"Quận Gò Vấp","govap":"Quận Gò Vấp","go vap":"Quận Gò Vấp",
+  "pn":"Quận Phú Nhuận","phunhuan":"Quận Phú Nhuận","phu nhuan":"Quận Phú Nhuận",
+  "tb":"Quận Tân Bình","tanbinh":"Quận Tân Bình","tan binh":"Quận Tân Bình",
+  "tanphu":"Quận Tân Phú","tan phu":"Quận Tân Phú",
+  "td":"Thành phố Thủ Đức","thuduc":"Thành phố Thủ Đức","thu duc":"Thành phố Thủ Đức",
+  "tptd":"Thành phố Thủ Đức","tp thu duc":"Thành phố Thủ Đức",
+  "hcm":"TP.HCM","tphcm":"TP.HCM","sg":"TP.HCM","saigon":"TP.HCM","tp hcm":"TP.HCM",
+  "binhchanh":"Huyện Bình Chánh","binh chanh":"Huyện Bình Chánh","bc":"Huyện Bình Chánh",
+  "cangio":"Huyện Cần Giờ","can gio":"Huyện Cần Giờ","cg":"Huyện Cần Giờ",
+  "cucchi":"Huyện Củ Chi","cu chi":"Huyện Củ Chi","cc":"Huyện Củ Chi",
+  "hochmon":"Huyện Hóc Môn","hoc mon":"Huyện Hóc Môn","hm":"Huyện Hóc Môn",
+  "nhabe":"Huyện Nhà Bè","nha be":"Huyện Nhà Bè","nb":"Huyện Nhà Bè",
+  // Phường số viết tắt
+  "p1":"Phường 1","p2":"Phường 2","p3":"Phường 3","p4":"Phường 4",
+  "p5":"Phường 5","p6":"Phường 6","p7":"Phường 7","p8":"Phường 8",
+  "p9":"Phường 9","p10":"Phường 10","p11":"Phường 11","p12":"Phường 12",
+  "p13":"Phường 13","p14":"Phường 14","p15":"Phường 15","p16":"Phường 16",
+  "p17":"Phường 17","p18":"Phường 18","p19":"Phường 19","p20":"Phường 20",
+  "p21":"Phường 21","p22":"Phường 22","p23":"Phường 23","p24":"Phường 24",
+  "p25":"Phường 25","p26":"Phường 26","p27":"Phường 27","p28":"Phường 28",
+};
+
+// ════════════════════════════════════════════════════════
+//  FUZZY MATCHING — tìm phường/quận gần đúng
+//  Xử lý typo, sai dấu, viết tắt: "binh tanh" → Bình Thạnh
+// ════════════════════════════════════════════════════════
+function removeDia(s){
+  return String(s).normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[đĐ]/g,"d").toLowerCase();
+}
+
+// Levenshtein distance (dùng cho fuzzy)
+function levenshtein(a,b){
+  const m=a.length,n=b.length;
+  if(m===0)return n;if(n===0)return m;
+  const dp=Array.from({length:m+1},(_,i)=>{
+    const row=new Array(n+1).fill(0);row[0]=i;return row;
+  });
+  for(let j=0;j<=n;j++)dp[0][j]=j;
+  for(let i=1;i<=m;i++)for(let j=1;j<=n;j++){
+    dp[i][j]=a[i-1]===b[j-1]?dp[i-1][j-1]:1+Math.min(dp[i-1][j],dp[i][j-1],dp[i-1][j-1]);
+  }
+  return dp[m][n];
+}
+
+// Tìm key trong WARD_DB gần nhất với query (fuzzy)
+function fuzzyWardSearch(query){
+  const q = removeDia(query).replace(/^(phuong|xa|thi\s*tran|p\.?)\s*/,"").trim();
+  if(q.length < 3) return null;
+
+  // Exact match trước
+  if(WARD_DB[q]) return WARD_DB[q];
+  if(WARD_ALIAS[q]) return WARD_ALIAS[q];
+
+  // Prefix / contains match
+  let best=null, bestScore=999;
+  const keys = Object.keys(WARD_DB);
+  for(const k of keys){
+    if(k.startsWith(q)||q.startsWith(k)){
+      // Chứa nhau hoàn toàn → ưu tiên
+      const d=levenshtein(q,k);
+      if(d<bestScore){bestScore=d;best=WARD_DB[k];}
+    }
+  }
+  if(best && bestScore<=2) return best;
+
+  // Full fuzzy với ngưỡng
+  best=null; bestScore=999;
+  const threshold = Math.max(2, Math.floor(q.length/3));
+  for(const k of keys){
+    const d=levenshtein(q,k);
+    if(d<bestScore&&d<=threshold){bestScore=d;best=WARD_DB[k];}
+  }
+  return bestScore<=threshold ? best : null;
+}
+
+// Fuzzy tìm quận
+function fuzzyDistSearch(query){
+  const q = removeDia(query).replace(/\s+/g,"").replace(/^(quan|huyen|thanh pho|tp\.?)\s*/,"");
+  if(!q) return null;
+  // Exact
+  const exact = DIST_ABBR["q"+q]||DIST_ABBR[q]||DIST_ABBR[q.replace(/\s/g,"")];
+  if(exact) return exact;
+  // Fuzzy trong keys của DIST_ABBR
+  let best=null,bestD=999;
+  for(const [k,v] of Object.entries(DIST_ABBR)){
+    const d=levenshtein(q,k);
+    if(d<bestD&&d<=2){bestD=d;best=v;}
+  }
+  return best;
+}
+
+// ════════════════════════════════════════════════════════
+//  PARSER ĐỊA CHỈ VIỆT NAM v5 — SIÊU THÔNG MINH
+//  "127 Đông Tây, P.An Phú Đông, Q12" ✓
+//  "127 dong tay an hoi dong" ✓ (fuzzy)
+//  "219/18/21 Nguyễn Xí, BT" ✓
+//  "22 Hồng Hà P2 Q.Tân Bình" ✓
+// ════════════════════════════════════════════════════════
+function expandDistAbbr(raw){
+  const k=removeDia(raw).replace(/\s+/g,"").replace(/^(quan|q\.?|huyen|h\.?|tp\.?|thanh pho)\s*/,"");
+  return DIST_ABBR["q"+k]||DIST_ABBR[k]||fuzzyDistSearch(raw)||null;
+}
+
+function parseVNAddress(raw) {
+  let s = raw.trim();
+  s = s.replace(/[–—]/g,"-").replace(/\s{2,}/g," ");
+
+  // ── 1. Tách số nhà đầu chuỗi: 219/18/21, 791/86, 12A, 3bis ──
+  const numRe=/^(\d{1,5}[a-zA-Z]{0,3}(?:\/\d{1,5}[a-zA-Z]{0,3}){0,2})\s*/;
+  const numMatch=s.match(numRe);
+  let houseNum=numMatch?numMatch[1]:"";
+  if(numMatch) s=s.slice(numMatch[0].length);
+
+  // ── 2. Tách bằng dấu phẩy / xuống dòng / chấm phẩy ──
+  const rawParts=s.split(/[,\n;]+/).map(p=>p.trim()).filter(Boolean);
+
+  let street="",ward="",dist="",city="TP.HCM";
+
+  const cityRe=/tp\.?\s*hcm|tphcm|hcm|ho\s*chi\s*minh|hồ\s*chí\s*minh|saigon|sài\s*gòn/i;
+  const tpTDRe=/th[àa]nh\s*ph[ốo]\s*th[ủu]\s*[đd][ứu]c|tp\.?\s*th[ủu]\s*[đd][ứu]c|tptd/i;
+  const wardPrefixRe=/^(?:phường|ph\.|p\.)\s*(.+)/i;
+  const distPrefixRe=/^(?:quận|q\.|huyện|h\.)\s*(.+)/i;
+
+  rawParts.forEach((p,i)=>{
+    // Thành phố HCM → bỏ qua
+    if(cityRe.test(p)){city="TP.HCM";return;}
+    // TP Thủ Đức
+    if(tpTDRe.test(p)){dist="Thành phố Thủ Đức";return;}
+
+    const wm=p.match(wardPrefixRe);
+    if(wm&&!ward){
+      // Có prefix "Phường" → lấy
+      const candidate=wm[1].trim();
+      // Thử lookup để chuẩn hoá
+      const found=fuzzyWardSearch(candidate);
+      ward=found?found.w:("Phường "+candidate);
+      if(found&&!dist) dist=found.d;
+      return;
+    }
+
+    const dm=p.match(distPrefixRe);
+    if(dm&&!dist){
+      const exp=expandDistAbbr(dm[1]);
+      dist=exp||("Quận "+dm[1].trim());
+      return;
+    }
+
+    // Viết tắt quận không có prefix: "Q1","BT","Tân Bình"
+    if(!dist&&i>0){
+      const exp=expandDistAbbr(p);
+      if(exp){dist=exp;return;}
+    }
+
+    // Thử nhận ra tên phường không có prefix bằng fuzzy
+    if(!ward&&i>0){
+      const fw=fuzzyWardSearch(p);
+      if(fw){ward=fw.w;if(!dist)dist=fw.d;return;}
+    }
+
+    // Phần đầu = đường
+    if(i===0&&!street){street=p;return;}
+    if(!street&&!ward){street=p;}
+  });
+
+  // ── 3. Nếu parse theo dấu phẩy thất bại → thử inline (không có dấu phẩy) ──
+  if(!ward&&!dist&&rawParts.length<=1&&s.length>5){
+    // Pattern: "số đường p.X q.Y" hoặc "số đường tên_phường tên_quận"
+    // Thử tách bằng từ khóa phường/quận inline
+    const inlineW=s.match(/(?:p\.?|phường)\s*([\wÀ-ỹ\s]+?)(?:\s*(?:q\.?|quận|huyện|$))/i);
+    const inlineD=s.match(/(?:q\.?|quận|huyện)\s*([\wÀ-ỹ0-9\s]+?)(?:\s*(?:tp\.?|hcm|$))/i);
+    if(inlineW&&!ward){
+      const fw=fuzzyWardSearch(inlineW[1].trim());
+      if(fw){ward=fw.w;if(!dist)dist=fw.d;}
+      else ward="Phường "+inlineW[1].trim();
+    }
+    if(inlineD&&!dist){
+      const exp=expandDistAbbr(inlineD[1].trim());
+      if(exp) dist=exp;
+    }
+    // Đường = phần trước phường
+    if(!street&&inlineW){
+      street=s.slice(0,s.toLowerCase().search(/p\.|phường/i)).trim()||rawParts[0]||"";
+    }
+  }
+
+  // ── 4. Nếu vẫn chưa có đường → dùng rawParts[0] ──
+  if(!street&&rawParts.length) street=rawParts[0];
+
+  // ── 5. Fuzzy fallback: thử từng part làm phường nếu chưa tìm được ──
+  if(!ward){
+    for(let i=1;i<rawParts.length;i++){
+      const fw=fuzzyWardSearch(rawParts[i]);
+      if(fw&&!ward){ward=fw.w;if(!dist)dist=fw.d;break;}
+    }
+  }
+
+  // ── 6. Nếu nhập kiểu "127 dong tay an hoi dong" (không dấu phẩy, không prefix) ──
+  //    → thử tìm phường trong toàn bộ chuỗi sau số nhà + đường
+  if(!ward&&street){
+    const remaining=removeDia(s);
+    // Tìm chuỗi con khớp với tên phường trong WARD_DB
+    let best=null,bestLen=0;
+    for(const k of Object.keys(WARD_DB)){
+      if(k.length>=5&&remaining.includes(k)&&k.length>bestLen){
+        bestLen=k.length;best=WARD_DB[k];
+        // Bỏ tên phường ra khỏi string để lấy tên đường sạch hơn
+      }
+    }
+    if(best){ward=best.w;if(!dist)dist=best.d;}
+  }
+
+  return {houseNum, street:street||"", ward, dist, city};
+}
+
+// Build chuỗi query cho Nominatim
+function buildQuery(parsed, variant="full"){
+  const{houseNum,street,ward,dist,city}=parsed;
+  const num=houseNum?houseNum+" ":"";
+  const wClean=ward.replace(/^(phường|xã|thị trấn)\s+/i,"");
+  const dClean=dist.replace(/^(quận|huyện|thành phố)\s+/i,"");
+  switch(variant){
+    case "full":   return [num+street,wClean,dClean,city,"Vietnam"].filter(Boolean).join(", ");
+    case "noward": return [num+street,dClean,city,"Vietnam"].filter(Boolean).join(", ");
+    case "street": return [street,dClean,city,"Vietnam"].filter(Boolean).join(", ");
+    case "raw":    return parsed._raw+", Ho Chi Minh City, Vietnam";
+    case "short":  return [num+street,city,"Vietnam"].filter(Boolean).join(", ");
+    // Thêm variant "wardonly": tìm chỉ bằng phường+quận để xác nhận tọa độ phường
+    case "wardonly": return [wClean,dClean,city,"Vietnam"].filter(Boolean).join(", ");
+    default:       return [num+street,city,"Vietnam"].filter(Boolean).join(", ");
+  }
+}
+
+// ════════════════════════════════════════════════════════
+//  NOMINATIM API — multi-strategy search
+// ════════════════════════════════════════════════════════
+const NOM_BASE = "https://nominatim.openstreetmap.org/search";
+const NOM_HDR  = {"User-Agent":"TutorMapHCM/4.0"};
+const HCM_VBOX = "106.3,10.2,107.2,11.4";
+
+async function nominatimStructured(parsed){
+  const{houseNum,street,ward,dist}=parsed;
+  const p = new URLSearchParams({
+    format:"json", limit:"6", addressdetails:"1",
+    countrycodes:"vn", "accept-language":"vi",
+    viewbox:HCM_VBOX, bounded:"0",
+  });
+  const streetFull = [houseNum,street].filter(Boolean).join(" ");
+  if(streetFull) p.set("street", streetFull);
+  if(ward)  p.set("suburb",  ward.replace(/^(phường|xã)\s+/i,""));
+  if(dist)  p.set("county",  dist.replace(/^(quận|huyện|thành phố)\s+/i,""));
+  p.set("city","Hồ Chí Minh");
+  p.set("country","Vietnam");
+  return _nomFetch(NOM_BASE+"?"+p);
+}
+
+async function nominatimFreeText(query){
+  if(!query||query.length<3) return [];
+  const p = new URLSearchParams({
+    q:query, format:"json", limit:"6", addressdetails:"1",
+    countrycodes:"vn", "accept-language":"vi",
+    viewbox:HCM_VBOX, bounded:"0",
+  });
+  return _nomFetch(NOM_BASE+"?"+p);
+}
+
+async function _nomFetch(url){
+  try{
+    const r = await fetch(url, {headers:NOM_HDR});
+    if(!r.ok) return [];
+    const data = await r.json();
+    return data.filter(x=>inHCM(parseFloat(x.lat),parseFloat(x.lon)));
+  }catch{ return []; }
+}
+
+// Tính điểm ưu tiên cho kết quả
+function scoreResult(item, parsed){
+  let score = parseFloat(item.importance||0)*10;
+  const a = item.address||{};
+  if(a.house_number) score += 30;
+  // Bonus nếu tên đường khớp
+  if(parsed.street && a.road){
+    const rs = removeDia(a.road), ps = removeDia(parsed.street);
+    if(rs.includes(ps)||ps.includes(rs)) score += 20;
+  }
+  // Bonus nếu quận khớp
+  if(parsed.dist && (a.city_district||a.county)){
+    const rd = removeDia(a.city_district||a.county);
+    const pd = removeDia(parsed.dist);
+    if(rd.includes(pd.replace(/^(quan|huyen|tp)\s*/,""))||pd.includes(rd)) score += 10;
+  }
+  return score;
+}
+
+// Format 1 kết quả Nominatim → display item
+function fmtResult(r, parsed){
+  const a = r.address||{};
+
+  // Số nhà: Nominatim → parsed (giữ dạng 219/18/21)
+  let num = a.house_number||"";
+  const numP = parsed.houseNum||"";
+  // Nếu Nominatim thiếu phần /xx của dạng phức tạp → dùng parsed
+  if(!num && numP) num = numP;
+  if(num && numP && (numP.match(/\//g)||[]).length > (num.match(/\//g)||[]).length) num = numP;
+
+  const street = a.road||a.pedestrian||a.footway||a.cycleway||parsed.street||"";
+  const rawWard = a.suburb||a.neighbourhood||a.quarter||a.village||"";
+  const rawDist = a.city_district||a.county||a.municipality||"";
+
+  // Tra WARD_DB để xác nhận/sửa phường & quận
+  const wk = removeDia(rawWard).replace(/^(phuong|xa)\s*/,"").trim();
+  let finalWard = rawWard, finalDist = rawDist||parsed.dist||"";
+  if(WARD_DB[wk]){
+    finalWard = WARD_DB[wk].w;
+    finalDist = WARD_DB[wk].d;
+  } else if(!finalWard && parsed.ward){
+    finalWard = parsed.ward;
+  }
+  if(!finalDist && parsed.dist) finalDist = parsed.dist;
+
+  const mainParts = [num, street||parsed.street].filter(Boolean);
+  let mainStr = mainParts.join(" ");
+  if(!mainStr) mainStr = (numP?" "+numP:"")+r.display_name.split(",")[0].trim();
+
+  const subParts = [finalWard, finalDist, "TP.HCM"].filter(Boolean);
+
+  return {
+    lat: parseFloat(r.lat), lon: parseFloat(r.lon),
+    display_name: r.display_name,
+    main: mainStr.trim(),
+    sub:  subParts.join(", ") || r.display_name.split(",").slice(1,3).join(",").trim(),
+    hasNum: !!(num||numP),
+    type: a.house_number?"house":(a.road?"road":"area"),
+    _score: scoreResult(r, parsed),
+  };
+}
+
+// Gộp + dedup nhiều mảng kết quả
+function mergeResults(arrays, parsed){
+  const seen = new Set(); const out = [];
+  for(const arr of arrays){
+    for(const r of arr){
+      const key = `${parseFloat(r.lat).toFixed(4)},${parseFloat(r.lon).toFixed(4)}`;
+      if(seen.has(key)) continue;
+      seen.add(key);
+      out.push(fmtResult(r, parsed));
+    }
+  }
+  out.sort((a,b) => b._score - a._score);
+  return out;
+}
+
+// ════════════════════════════════════════════════════════
+//  SEARCH ENGINE CHÍNH v5 — GOOGLE MAPS LEVEL
+//  Logic:
+//  "791"           → gợi ý đường có số nhà lớn (Trần Xuân Soạn...)
+//  "791/86 t"      → gợi ý đường bắt đầu "t" có số 791
+//  "đông"          → gợi ý các đường chứa "đông"
+//  "127 đông tây"  → geocode chính xác
+//  "Tân Hưng"      → gợi ý phường + đường
+// ════════════════════════════════════════════════════════
+
+// Gợi ý đường từ query chưa đủ để geocode
+function suggestStreetsLocally(raw) {
+  const q = removeDia(raw.trim());
+  const suggestions = [];
+
+  // Nếu chỉ là số → gợi ý đường có số nhà đó
+  const numOnly = q.match(/^(\d{1,4}[a-zA-Z]?(?:\/\d{1,4}[a-zA-Z]?){0,2})$/);
+  if(numOnly) {
+    // Lấy 6 đường phổ biến nhất
+    STREET_DB.slice(0,8).forEach(s=>{
+      suggestions.push({
+        main: `${numOnly[0]} ${s.n}`,
+        sub:  s.q+", TP.HCM",
+        icon: "🔍",
+        query: `${numOnly[0]} ${s.n}, ${s.q}, Ho Chi Minh City, Vietnam`,
+        isLocal: true,
+      });
+    });
+    return suggestions;
+  }
+
+  // Số nhà + vài ký tự đường
+  const numStreet = q.match(/^(\d{1,5}[a-z]?(?:\/\d{1,5}[a-z]?){0,2})\s+(.{1,30})$/);
+  if(numStreet) {
+    const num = numStreet[1], streetFrag = numStreet[2].trim();
+    if(streetFrag.length >= 2) {
+      const hits = STREET_IDX[streetFrag] || [];
+      // Cũng tìm partial match
+      const extras = Object.entries(STREET_IDX)
+        .filter(([k])=>k.startsWith(streetFrag)&&k!==streetFrag)
+        .flatMap(([,v])=>v)
+        .filter(s=>!hits.includes(s));
+      [...hits,...extras].slice(0,6).forEach(s=>{
+        suggestions.push({
+          main: `${num} ${s.n}`,
+          sub:  s.q+", TP.HCM",
+          icon: "🏠",
+          query: `${num} ${s.n}, ${s.q}, Ho Chi Minh City, Vietnam`,
+          isLocal: true,
+        });
+      });
+    }
+    return suggestions;
+  }
+
+  // Tên đường thuần (không có số)
+  if(q.length >= 2) {
+    const hits = STREET_IDX[q] || [];
+    const extras = Object.entries(STREET_IDX)
+      .filter(([k])=>k.startsWith(q)&&k!==q)
+      .flatMap(([,v])=>v)
+      .filter(s=>!hits.includes(s));
+    // Thêm gợi ý phường từ WARD_DB
+    const wardHits = [];
+    const wardKeys = Object.keys(WARD_DB);
+    for(const k of wardKeys) {
+      if(k.startsWith(q)||k.includes(q)) wardHits.push(WARD_DB[k]);
+      if(wardHits.length>=4) break;
+    }
+    [...hits,...extras].slice(0,5).forEach(s=>{
+      suggestions.push({
+        main: s.n,
+        sub:  s.q+", TP.HCM",
+        icon: "🛣️",
+        query: `${s.n}, ${s.q}, Ho Chi Minh City, Vietnam`,
+        isLocal: true,
+      });
+    });
+    wardHits.slice(0,3).forEach(w=>{
+      suggestions.push({
+        main: w.w,
+        sub:  w.d+", TP.HCM",
+        icon: "📍",
+        query: `${w.w}, ${w.d}, Ho Chi Minh City, Vietnam`,
+        isLocal: true,
+      });
+    });
+  }
+  return suggestions;
+}
+
+const doSearch = debounce(async(raw)=>{
+  if(raw.length < 2){ hideSugg(); return; }
+  setSpinner(true);
+
+  const ck = removeDia(raw).replace(/\s+/g,"");
+  if(S.geocache[ck]){ renderSugg(S.geocache[ck],raw); setSpinner(false); return; }
+
+  const rawNorm = removeDia(raw);
+  const parsed = { ...parseVNAddress(raw), _raw:raw };
+
+  // ── Nếu query ngắn/chưa đủ → show local suggestions ngay (không đợi API)
+  const looksIncomplete = raw.length < 8 ||
+    (!parsed.ward && !parsed.dist && raw.split(/[,\s]+/).length <= 2);
+
+  const localSugg = looksIncomplete ? suggestStreetsLocally(rawNorm) : [];
+  if(localSugg.length > 0 && raw.length < 10) {
+    renderSugg(localSugg, raw);
+    setSpinner(false);
+    return;
+  }
+
+  // ── Có đủ thông tin → gọi Nominatim song song với local suggestions
+  const [r1,r2,r3,r4] = await Promise.all([
+    nominatimStructured(parsed),
+    nominatimFreeText(buildQuery(parsed,"full")),
+    nominatimFreeText(buildQuery(parsed,"noward")),
+    nominatimFreeText(buildQuery(parsed,"raw")),
+  ]);
+
+  let merged = mergeResults([r1,r2,r3,r4], parsed);
+
+  // Fallback: thử street only
+  if(!merged.length){
+    const r5 = await nominatimFreeText(buildQuery(parsed,"street"));
+    merged = mergeResults([r5], parsed);
+  }
+
+  // Nếu vẫn không có → local suggestions
+  if(!merged.length && localSugg.length) {
+    renderSugg(localSugg, raw);
+    setSpinner(false);
+    return;
+  }
+
+  // Nếu kết quả API ít → bổ sung local
+  if(merged.length < 3 && localSugg.length) {
+    const combined = [...merged, ...localSugg.slice(0, 4-merged.length)];
+    S.geocache[ck] = combined;
+    renderSugg(combined, raw);
+    setSpinner(false);
+    return;
+  }
+
+  const top = merged.slice(0,6);
+  S.geocache[ck] = top;
+  renderSugg(top, raw);
+  setSpinner(false);
+}, CFG.DEBOUNCE);
+
+// ── RENDER SUGGESTIONS ────────────────────────────────
+function renderSugg(items, query){
+  if(!items.length){
+    D.sugg.innerHTML=`
+      <div class="sug-section">
+        <div class="sug-item">
+          <div class="sug-ico pin">🔍</div>
+          <div class="sug-body">
+            <div class="sug-main" style="color:var(--mut)">Không tìm thấy địa chỉ</div>
+            <div class="sug-sub">Thử: số nhà + tên đường + phường/quận</div>
+          </div>
+        </div>
+      </div>`;
+    D.sugg.style.display="block"; return;
+  }
+
+  const qNum=(query.match(/^\d+/)||[""])[0];
+
+  D.sugg.innerHTML=`<div class="sug-section">`
+    +items.map(r=>{
+      // Local suggestion (chưa có tọa độ) → click sẽ search thêm
+      if(r.isLocal){
+        return `<div class="sug-item" tabindex="0"
+          onclick="searchLocalSugg('${encodeURIComponent(r.query)}','${encodeURIComponent(r.main)}','${encodeURIComponent(r.sub)}')"
+          onkeydown="if(event.key==='Enter')searchLocalSugg('${encodeURIComponent(r.query)}','${encodeURIComponent(r.main)}','${encodeURIComponent(r.sub)}')">
+          <div class="sug-ico pin">${r.icon||"📍"}</div>
+          <div class="sug-body">
+            <div class="sug-main">${escH(r.main)}</div>
+            <div class="sug-sub">${escH(r.sub)}</div>
+          </div>
+          <div class="sug-right"><div class="sug-type" style="color:#b5bcc7">gợi ý</div></div>
+        </div>`;
+      }
+      // API result — có tọa độ
+      const mainHL = qNum&&r.main.startsWith(qNum)
+        ? `<mark>${qNum}</mark>${escH(r.main.substring(qNum.length))}`
+        : escH(r.main);
+      const ico=r.hasNum?"🏠":"📍";
+      return `<div class="sug-item" tabindex="0"
+        onclick="pickAddr(${r.lat},${r.lon},'${encodeURIComponent(r.display_name||r.main)}','${encodeURIComponent(r.main)}','${encodeURIComponent(r.sub)}')"
+        onkeydown="if(event.key==='Enter')pickAddr(${r.lat},${r.lon},'${encodeURIComponent(r.display_name||r.main)}','${encodeURIComponent(r.main)}','${encodeURIComponent(r.sub)}')">
+        <div class="sug-ico pin">${ico}</div>
+        <div class="sug-body">
+          <div class="sug-main">${mainHL}</div>
+          <div class="sug-sub">${escH(r.sub)}</div>
+        </div>
+        ${r.hasNum?'<div class="sug-right"><div class="sug-type">số nhà</div></div>':''}
+      </div>`;
+    }).join("")+`</div>`;
+
+  D.sugg.style.display="block";
+}
+
+// Khi user chọn gợi ý local → geocode ngay và pick
+window.searchLocalSugg = async function(encQuery, encMain, encSub) {
+  const query = decodeURIComponent(encQuery);
+  const main  = decodeURIComponent(encMain);
+  const sub   = decodeURIComponent(encSub);
+  D.inp.value = main;
+  D.btnClear.style.display="block";
+  hideSugg(); setSpinner(true);
+  try{
+    const results = await nominatimFreeText(query);
+    if(results.length){
+      const r = results[0];
+      pickAddr(r.lat, r.lon,
+        encodeURIComponent(r.display_name),
+        encodeURIComponent(main),
+        encodeURIComponent(sub));
+    } else {
+      toast("Không tìm thấy tọa độ cho: "+main);
+    }
+  }finally{ setSpinner(false); }
+};
+
+function showHistory(){
+  const h=getHistory();
+  if(!h.length){D.sugg.style.display="none";return}
+  D.sugg.innerHTML=`
+    <div class="sug-section">
+      <div class="sug-label" style="display:flex;justify-content:space-between;align-items:center">
+        <span>Tìm kiếm gần đây</span>
+        <button onclick="clearHistory()" style="background:none;border:none;font-size:10px;color:#aaa;cursor:pointer;padding:0 14px">Xóa</button>
+      </div>
+      ${h.map((item,i)=>`
+        <div class="sug-item" tabindex="0"
+          onclick="pickAddr(${item.lat},${item.lng},'${encodeURIComponent(item.full||item.main||"")}','${encodeURIComponent(item.main||"")}','${encodeURIComponent(item.sub||'')}')">
+          <div class="sug-ico hist">🕐</div>
+          <div class="sug-body">
+            <div class="sug-main">${escH(item.main||(item.full||"").split(",")[0])}</div>
+            <div class="sug-sub">${escH(item.sub||(item.full||"").split(",").slice(1,3).join(",").trim())}</div>
+          </div>
+          <div class="sug-right" style="padding-top:4px">
+            <div style="font-size:10px;color:#bbb">${timeAgo(item.ts)}</div>
+          </div>
+        </div>`).join("")}
+    </div>`;
+  D.sugg.style.display="block";
+}
+window.clearHistory=function(){
+  try{localStorage.removeItem(CFG.HIST_KEY)}catch{}
+  hideSugg();
+};
+
+function hideSugg(){D.sugg.style.display="none"}
+
+// ── HISTORY ──────────────────────────────────────────
+function getHistory(){try{return JSON.parse(localStorage.getItem(CFG.HIST_KEY))||[]}catch{return[]}}
+function saveHistory(item){
+  let h=getHistory().filter(x=>!(Math.abs(x.lat-item.lat)<0.0005&&Math.abs(x.lng-item.lng)<0.0005));
+  item.ts=Date.now();
+  h.unshift(item); h=h.slice(0,CFG.MAX_HIST);
+  try{localStorage.setItem(CFG.HIST_KEY,JSON.stringify(h))}catch{}
+}
+function timeAgo(ts){
+  if(!ts) return "";
+  const d=Math.floor((Date.now()-ts)/60000);
+  if(d<1) return "vừa xong";
+  if(d<60) return d+"p trước";
+  if(d<1440) return Math.floor(d/60)+"h trước";
+  return Math.floor(d/1440)+"ngày trước";
+}
+
+// ════════════════════════════════════════════════════════
+//  SMART PASTE & ADDRESS PREVIEW — như Google Maps
+//  Khi người dùng paste địa chỉ dài → phân tích ngay,
+//  hiển thị preview "Bạn muốn tìm địa chỉ này?" với
+//  tọa độ, phường/quận chính xác, sai số ≤50m
+// ════════════════════════════════════════════════════════
+
+// Preview panel HTML
+function injectPreviewPanel(){
+  if($("addrPreview")) return;
+  const el=document.createElement("div");
+  el.id="addrPreview";
+  el.style.cssText=`
+    position:absolute;top:calc(var(--tb)+8px);left:50%;transform:translateX(-50%);
+    z-index:2500;background:#fff;border-radius:14px;box-shadow:0 8px 32px rgba(0,0,0,.18);
+    padding:0;min-width:320px;max-width:500px;width:calc(100vw - 32px);
+    display:none;overflow:hidden;animation:slideDown .25s ease;
+    font-family:var(--font);
+  `;
+  el.innerHTML=`
+    <style>@keyframes slideDown{from{transform:translateX(-50%) translateY(-8px);opacity:0}to{transform:translateX(-50%) translateY(0);opacity:1}}</style>
+    <div id="pvHead" style="background:var(--g);padding:10px 14px;display:flex;align-items:center;gap:8px">
+      <span style="font-size:16px">📌</span>
+      <span style="color:#fff;font-size:13px;font-weight:600">Địa chỉ được phân tích</span>
+      <button id="pvClose" style="margin-left:auto;background:rgba(255,255,255,.2);border:none;color:#fff;border-radius:50%;width:24px;height:24px;font-size:14px;cursor:pointer;display:grid;place-items:center">✕</button>
+    </div>
+    <div style="padding:12px 14px">
+      <div id="pvMain" style="font-size:14px;font-weight:700;color:#1c1c2e;line-height:1.4"></div>
+      <div id="pvSub" style="font-size:12px;color:#6b7280;margin-top:3px"></div>
+      <div id="pvAccuracy" style="font-size:11px;color:#4CAF50;margin-top:6px;display:flex;align-items:center;gap:4px"></div>
+    </div>
+    <div style="padding:0 14px 12px;display:flex;gap:8px">
+      <button id="pvConfirm" style="flex:1;background:var(--g);color:#fff;border:none;border-radius:8px;padding:9px;font-size:13px;font-weight:600;cursor:pointer">✅ Chọn địa chỉ này</button>
+      <button id="pvSearch" style="flex:1;background:#f0f2f5;color:#1c1c2e;border:none;border-radius:8px;padding:9px;font-size:13px;font-weight:600;cursor:pointer">🔍 Xem thêm kết quả</button>
+    </div>
+    <div id="pvAlts" style="border-top:1px solid #f3f4f6;display:none"></div>
+  `;
+  document.getElementById("app").appendChild(el);
+  $("pvClose").addEventListener("click",hidePreview);
+  $("pvSearch").addEventListener("click",()=>{hidePreview();D.sugg.style.display="block"});
+}
+
+let previewData=null;
+function showAddressPreview(results){
+  injectPreviewPanel();
+  const best=results[0];
+  previewData=best;
+  const panel=$("addrPreview");
+
+  $("pvMain").textContent=best.main;
+  $("pvSub").textContent=best.sub;
+
+  // Độ chính xác dựa trên score
+  const accEl=$("pvAccuracy");
+  if(best.hasNum && best.type==="house"){
+    accEl.innerHTML=`<span style="color:#4CAF50">●</span> Xác định số nhà • Sai số &lt;50m`;
+  } else if(best.hasNum){
+    accEl.innerHTML=`<span style="color:#8BC34A">●</span> Có số nhà • Sai số ~50-100m`;
+  } else {
+    accEl.innerHTML=`<span style="color:#FF9800">●</span> Đường/khu vực • Sai số ~100-200m`;
+  }
+
+  $("pvConfirm").onclick=()=>{
+    pickAddr(best.lat,best.lon,
+      encodeURIComponent(best.display_name),
+      encodeURIComponent(best.main),
+      encodeURIComponent(best.sub));
+    hidePreview();
+  };
+
+  // Hiển thị các kết quả khác (nếu có)
+  const pvAlts=$("pvAlts");
+  const alts=results.slice(1,4);
+  if(alts.length){
+    pvAlts.style.display="block";
+    pvAlts.innerHTML=`<div style="padding:6px 14px 2px;font-size:10px;font-weight:700;color:#aaa;text-transform:uppercase;letter-spacing:.06em">Kết quả khác</div>`
+      +alts.map(r=>`
+        <div style="display:flex;align-items:flex-start;gap:10px;padding:8px 14px;cursor:pointer;border-top:1px solid #f3f4f6;transition:background .15s"
+          onmouseover="this.style.background='#f0fdf4'" onmouseout="this.style.background=''"
+          onclick="pickAddr(${r.lat},${r.lon},'${encodeURIComponent(r.display_name)}','${encodeURIComponent(r.main)}','${encodeURIComponent(r.sub)}');hidePreview()">
+          <span style="font-size:14px;margin-top:1px">${r.hasNum?"🏠":"📍"}</span>
+          <div>
+            <div style="font-size:12px;font-weight:600;color:#1c1c2e">${escH(r.main)}</div>
+            <div style="font-size:11px;color:#6b7280">${escH(r.sub)}</div>
+          </div>
+        </div>`).join("");
+  } else {
+    pvAlts.style.display="none";
+  }
+
+  panel.style.display="block";
+}
+
+function hidePreview(){
+  const p=$("addrPreview");
+  if(p) p.style.display="none";
+  previewData=null;
+}
+window.hidePreview=hidePreview;
+
+// Smart paste: phân tích địa chỉ → preview thông minh
+async function smartPasteAnalyze(raw){
+  if(raw.length < 6) return;
+  const parsed={...parseVNAddress(raw), _raw:raw};
+
+  const hasEnough=(parsed.houseNum&&parsed.street)||
+                  (parsed.street&&(parsed.ward||parsed.dist))||
+                  raw.length>18;
+  if(!hasEnough){ doSearch(raw); return; }
+
+  setSpinner(true);
+  try{
+    const [r1,r2,r3,r4]=await Promise.all([
+      nominatimStructured(parsed),
+      nominatimFreeText(buildQuery(parsed,"full")),
+      nominatimFreeText(buildQuery(parsed,"noward")),
+      nominatimFreeText(buildQuery(parsed,"raw")),
+    ]);
+    const merged=mergeResults([r1,r2,r3,r4],parsed);
+
+    const ck=removeDia(raw).replace(/\s+/g,"");
+    S.geocache[ck]=merged.slice(0,6);
+
+    if(merged.length>0){
+      renderSugg(merged.slice(0,6),raw);
+      D.sugg.style.display="none";
+      showAddressPreview(merged.slice(0,4));
+    } else {
+      renderSugg([],raw);
+    }
+  }finally{
+    setSpinner(false);
+  }
+}
+
+
+let classMarker=null;
+window.pickAddr=function(lat,lon,encFull,encMain,encSub){
+  const full=decodeURIComponent(encFull);
+  const main=decodeURIComponent(encMain||encFull.split(",")[0]);
+  const sub =decodeURIComponent(encSub||"");
+  const label=main+(sub?", "+sub:"");
+
+  S.classLoc={lat:parseFloat(lat),lng:parseFloat(lon),label};
+  saveHistory({lat:parseFloat(lat),lng:parseFloat(lon),full:label,main,sub});
+
+  D.inp.value=main;
+  D.btnClear.style.display="block";
+  hideSugg();
+
+  if(classMarker) map.removeLayer(classMarker);
+  classMarker=L.marker([lat,lon],{
+    icon:L.divIcon({
+      html:`<div class="m-wrap class-pulse"><div class="m-pin cp"></div></div>`,
+      className:"",iconSize:[30,30],iconAnchor:[15,30],
+    })
+  }).bindPopup(`<div style="padding:8px 12px;font-family:var(--font);font-size:13px">
+    <b>📚 Địa chỉ lớp học</b><br>
+    <span style="color:#6b7280;font-size:12px">${escH(label)}</span>
+  </div>`,{closeButton:false}).addTo(map);
+  classMarker.openPopup();
+
+  map.flyTo([lat,lon],16,{duration:.9});
+  calcDists();
+  toast("📍 Đã ghim: "+main);
+};
+
+// ── TÍNH KHOẢNG CÁCH ─────────────────────────────────
+function calcDists(){
+  if(!S.classLoc) return;
+  const{lat:clat,lng:clng}=S.classLoc;
+  S.tutors.forEach(t=>{t._dist=haversine(clat,clng,t.lat,t.lng);t._time=Math.round(t._dist/0.35)});
+  S.filtered.forEach(t=>{if(t._dist==null){t._dist=haversine(clat,clng,t.lat,t.lng);t._time=Math.round(t._dist/0.35)}});
+  D.sortSel.value="dist"; renderSidebar(); renderMarkers();
+}
+
+// ── CSV PARSER ────────────────────────────────────────
+function parseCSV(text){
+  const rows=[];let row=[],cur="",inQ=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i],n=text[i+1];
+    if(c==='"'){if(inQ&&n==='"'){cur+='"';i++}else inQ=!inQ;}
+    else if(c===','&&!inQ){row.push(cur.trim());cur="";}
+    else if((c==='\n'||c==='\r')&&!inQ){
+      if(c==='\r'&&n==='\n')i++;
+      row.push(cur.trim());if(row.some(v=>v!==""))rows.push(row);
+      row=[];cur="";
+    }else cur+=c;
+  }
+  if(cur!=""||row.length){row.push(cur.trim());if(row.some(v=>v!==""))rows.push(row);}
+  return rows;
+}
+function detectCols(headers){
+  const h=headers.map(x=>removeDia(x.toLowerCase().trim().replace(/\s+/g,"")));
+  const find=(...kws)=>{for(const kw of kws){const i=h.findIndex(x=>x===kw||x.includes(kw)||kw.includes(x));if(i>=0)return i;}return -1;};
+  return{
+    id:find("id","stt","so","maso"),
+    name:find("name","ten","hoten","hovaten","fullname","nguoi","giasu"),
+    subject:find("subject","mon","monhoc","chuyen","chuyenmon","day"),
+    lat:find("lat","latitude","vido","vi_do","y"),
+    lng:find("lng","lon","longitude","kinhdo","kinh_do","x"),
+    phone:find("phone","sdt","dienthoai","tel","mobile","lienhe"),
+    note:find("note","ghichu","ghi","nhan","mota"),
+    address:find("address","diachi","dia_chi","dc"),
+  };
+}
+
+// ── LOAD DATA ─────────────────────────────────────────
+async function loadTutors(){
+  setLoad(true,"Đang tải dữ liệu từ Google Sheet...");
+  renderSkels();
+  try{
+    const raw = await loadCSVFast(CFG.CSV_URL);
+if (!raw || raw.length < 2) {
+  throw new Error("Không có dữ liệu");
+}
+// nếu loadCSVFast đã split rồi → dùng luôn
+const rows = raw;
+    if(rows.length<2) throw new Error("Không có dữ liệu");
+    const headers=rows[0],cols=detectCols(headers);
+    S.cols=cols;
+    if(cols.lat<0||cols.lng<0) throw new Error("Không tìm thấy cột lat/lng!\nCác cột: "+headers.join(", "));
+    if(cols.name<0) throw new Error("Không tìm thấy cột tên gia sư!");
+    S.tutors=[];let skipped=0;
+    rows.slice(1).forEach((row,i)=>{
+      const lat=parseFloat(row[cols.lat]),lng=parseFloat(row[cols.lng]);
+      if(isNaN(lat)||isNaN(lng)||lat<8||lat>24||lng<102||lng>110){skipped++;return;}
+      S.tutors.push({
+        id:    cols.id>=0    ?(row[cols.id]||String(i+1)):String(i+1),
+        name:  cols.name>=0  ?(row[cols.name]||"Gia sư "+(i+1)):"Gia sư "+(i+1),
+        subject:cols.subject>=0?(row[cols.subject]||"—"):"—",
+        lat,lng,
+        phone: cols.phone>=0   ?(row[cols.phone]||""):"",
+        note:  cols.note>=0    ?(row[cols.note]||""):"",
+        address:cols.address>=0?(row[cols.address]||""):"",
+      });
+    });
+    if(!S.tutors.length) throw new Error(`Không có gia sư nào có tọa độ hợp lệ (bỏ qua ${skipped} dòng)`);
+    buildChips();S.filtered=[...S.tutors];
+    renderMarkers();renderSidebar();setLoad(false);
+    toast(skipped?`✅ Tải ${S.tutors.length} gia sư (bỏ ${skipped} dòng thiếu tọa độ)`:`✅ Tải ${S.tutors.length} gia sư`);
+    if(S.tutors.length){
+      const lats=S.tutors.map(t=>t.lat),lngs=S.tutors.map(t=>t.lng);
+      map.fitBounds([[Math.min(...lats),Math.min(...lngs)],[Math.max(...lats),Math.max(...lngs)]],{padding:[40,40]});
+    }
+  }catch(err){
+    setLoad(false);
+    D.tutorList.innerHTML=`<div style="padding:20px 16px;line-height:1.7;font-size:13px">
+      <div style="color:var(--red);font-weight:700;margin-bottom:8px">❌ Không tải được dữ liệu</div>
+      <div style="color:var(--mut)">${escH(err.message)}</div>
+      <button onclick="loadTutors()" style="margin-top:12px;width:100%;padding:8px;background:var(--g);color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer">🔄 Thử lại</button>
+    </div>`;
+    toast("❌ "+err.message.split("\n")[0]);
+  }
+}
+
+function buildChips(){
+  const subjs=[...new Set(S.tutors.map(t=>t.subject.split(/[-–\/,]/)[0].trim()).filter(Boolean))].slice(0,7);
+  D.chipWrap.innerHTML=`<button class="chip on" data-s="all">Tất cả</button>`
+    +subjs.map(s=>`<button class="chip" data-s="${s}">${s}</button>`).join("");
+  D.chipWrap.querySelectorAll(".chip").forEach(c=>c.addEventListener("click",()=>filterSubj(c.dataset.s)));
+}
+
+// ── MARKERS ───────────────────────────────────────────
+function mkIcon(active=false,type="tp"){
+  return L.divIcon({html:`<div class="m-wrap${active?" sel":""}"><div class="m-pin ${type}"></div></div>`,className:"",iconSize:[30,30],iconAnchor:[15,30],popupAnchor:[0,-32]});
+}
+function renderMarkers(){
+  clusters.clearLayers();S.markerMap={};
+  S.filtered.forEach(t=>{
+    const m=L.marker([t.lat,t.lng],{icon:mkIcon(t.id===S.activeId),draggable:S.editMode});
+    m.bindPopup(buildPop(t),{maxWidth:280,closeButton:true});
+    m.on("click",()=>selectTutor(t.id,false));
+    m.on("dragend",async e=>{
+      const{lat,lng}=e.target.getLatLng();
+      t.lat=lat;t.lng=lng;m.setPopupContent(buildPop(t));
+      if(CFG.WRITE_API) await syncPos(t.id,lat,lng); else toast("⚠️ Vị trí cập nhật cục bộ");
+      if(S.classLoc) calcDists();
+    });
+    clusters.addLayer(m);S.markerMap[t.id]=m;
+  });
+}
+function buildPop(t){
+  const dist=t._dist!=null?t._dist.toFixed(1)+" km":"—";
+  const time=t._time!=null?t._time+" phút":"—";
+  const extras=[
+    t.phone?`<div class="pop-row"><span class="lbl">📞 SĐT</span><span class="val">${escH(t.phone)}</span></div>`:"",
+    t.address?`<div class="pop-row"><span class="lbl">📍 Địa chỉ</span><span class="val" style="font-size:11px;text-align:right;max-width:140px">${escH(t.address)}</span></div>`:"",
+    t.note?`<div class="pop-row"><span class="lbl">📝 Ghi chú</span><span class="val">${escH(t.note)}</span></div>`:"",
+  ].join("");
+  return `<div class="pop">
+    <div class="pop-head"><div class="pop-av">${initials(t.name)}</div><div><div class="pop-name">${escH(t.name)}</div><div class="pop-subj">${escH(t.subject)}</div></div></div>
+    ${extras?`<div class="pop-rows">${extras}</div>`:""}
+    <div class="pop-stats">
+      <div class="pop-stat"><div class="pop-val">${dist}</div><div class="pop-lbl">Khoảng cách</div></div>
+      <div class="pop-stat"><div class="pop-val">${time}</div><div class="pop-lbl">Thời gian</div></div>
+    </div>
+    <div class="pop-btns">
+      <button class="btn-pop p" onclick="showRoute('${t.id}')">🗺 Xem đường</button>
+      ${t.phone?`<button class="btn-pop s" onclick="callT('${escH(t.phone)}')">📞 Liên hệ</button>`:""}
+    </div>
+  </div>`;
+}
+
+// ── SIDEBAR ───────────────────────────────────────────
+function renderSkels(n=8){D.tutorList.innerHTML=Array(n).fill(`<div class="skel skel-c"></div>`).join("")}
+function renderSidebar(){
+  const arr=getSorted();
+  D.countBadge.textContent=arr.length;
+  if(!arr.length){D.tutorList.innerHTML=`<div style="text-align:center;color:var(--mut);padding:40px 16px;font-size:13px">Không tìm thấy gia sư 😕</div>`;return}
+  D.tutorList.innerHTML=arr.map(t=>`
+    <div class="t-card${t.id===S.activeId?" active":""}" data-id="${t.id}" onclick="selectTutor('${t.id}',true)">
+      <div class="t-av">${initials(t.name)}</div>
+      <div class="t-info">
+        <div class="t-name">${escH(t.name)}</div>
+        <div class="t-subj">${escH(t.subject)}</div>
+        <span class="t-tag">${escH(t.subject.split(/[-–\/,]/)[0].trim()||t.subject)}</span>
+      </div>
+      <div class="t-right">
+        ${t._dist!=null?`<div class="t-dist">${t._dist.toFixed(1)} km</div>`:""}
+        ${t._time!=null?`<div class="t-time">${t._time} phút</div>`:""}
+        <button class="btn-rsm" onclick="event.stopPropagation();showRoute('${t.id}')">🗺 Đường đi</button>
+      </div>
+    </div>`).join("");
+}
+function getSorted(){
+  const a=[...S.filtered];
+  if(D.sortSel.value==="dist"&&S.classLoc) a.sort((x,y)=>(x._dist??99999)-(y._dist??99999));
+  else if(D.sortSel.value==="name") a.sort((x,y)=>x.name.localeCompare(y.name,"vi"));
+  return a;
+}
+
+// ── SELECT ────────────────────────────────────────────
+window.selectTutor=function(id,flyTo=true){
+  S.activeId=id;
+  const t=S.tutors.find(x=>x.id==id);if(!t)return;
+  Object.entries(S.markerMap).forEach(([mid,m])=>m.setIcon(mkIcon(mid==id)));
+  const m=S.markerMap[id];
+  if(m){if(flyTo)map.flyTo([t.lat,t.lng],15,{duration:.7});m.openPopup();}
+  renderSidebar();
+  setTimeout(()=>{const c=D.tutorList.querySelector(`[data-id="${id}"]`);if(c)c.scrollIntoView({behavior:"smooth",block:"nearest"})},100);
+  if(S.classLoc) showRoute(id);
+};
+
+// ── ROUTE — OSRM chính xác + vẽ đường thực tế ──────────
+window.showRoute=async function(id){
+  const t=S.tutors.find(x=>x.id==id);
+  if(!t||!S.classLoc){toast("⚠️ Hãy nhập địa chỉ lớp học trước!");return}
+
+  // Xoá route cũ
+  if(S.routeLayer){map.removeLayer(S.routeLayer);S.routeLayer=null}
+  if(S.routeDecoLayer){map.removeLayer(S.routeDecoLayer);S.routeDecoLayer=null}
+
+  const{lat:clat,lng:clng}=S.classLoc;
+  const ck=`${clat.toFixed(6)},${clng.toFixed(6)}|${t.lat.toFixed(6)},${t.lng.toFixed(6)}`;
+  let rd=S.routeCache[ck];
+
+  if(!rd){
+    // Thử OSRM public + overview=full + steps=true để có đường chi tiết nhất
+    const osrmUrl=`${CFG.OSRM}/${clng},${clat};${t.lng},${t.lat}`+
+      `?overview=full&geometries=geojson&steps=true&annotations=false`;
+    try{
+      const r=await fetch(osrmUrl,{signal:AbortSignal.timeout(8000)});
+      const j=await r.json();
+      if(j.code!=="Ok"||!j.routes?.length) throw new Error("no route");
+      const route=j.routes[0];
+      rd={
+        geo: route.geometry,
+        dist: (route.distance/1000).toFixed(2),
+        time: Math.ceil(route.duration/60),
+        src: "OSRM",
+      };
+    }catch{
+      // Fallback: thử OSRM với endpoint khác
+      try{
+        const r2=await fetch(
+          `https://routing.openstreetmap.de/routed-car/route/v1/driving/${clng},${clat};${t.lng},${t.lat}?overview=full&geometries=geojson`,
+          {signal:AbortSignal.timeout(6000)}
+        );
+        const j2=await r2.json();
+        if(j2.code==="Ok"&&j2.routes?.length){
+          rd={
+            geo: j2.routes[0].geometry,
+            dist: (j2.routes[0].distance/1000).toFixed(2),
+            time: Math.ceil(j2.routes[0].duration/60),
+            src: "OSM-DE",
+          };
+        } else throw 0;
+      }catch{
+        // Cuối cùng: Haversine ước tính
+        const d=haversine(clat,clng,t.lat,t.lng);
+        rd={geo:null, dist:d.toFixed(2), time:Math.round(d/0.3), src:"est"};
+        toast("⚠️ Dùng khoảng cách ước tính (đường chim bay)");
+      }
+    }
+    S.routeCache[ck]=rd;
+  }
+
+  // Vẽ đường đi
+  if(rd.geo){
+    // Đường bóng (shadow) để dễ thấy
+    S.routeDecoLayer = L.geoJSON(rd.geo,{
+      style:{color:"#1565C0",weight:9,opacity:.25,lineCap:"round",lineJoin:"round"}
+    }).addTo(map);
+    // Đường chính
+    S.routeLayer = L.geoJSON(rd.geo,{
+      style:{color:"#2196F3",weight:5,opacity:.92,lineCap:"round",lineJoin:"round",
+             dashArray: rd.src==="est"?"10,8":null}
+    }).addTo(map);
+    map.fitBounds(S.routeLayer.getBounds(),{padding:[70,70],maxZoom:16});
+  }
+
+  // Cập nhật dist/time (OSRM chính xác hơn Haversine)
+  t._dist=parseFloat(rd.dist); t._time=rd.time;
+  const m=S.markerMap[id];if(m)m.setPopupContent(buildPop(t));
+
+  // Panel
+  D.rpAv.textContent=initials(t.name);
+  D.rpName.textContent=t.name; D.rpSubj.textContent=t.subject;
+  D.rpDist.textContent=rd.dist+" km"; D.rpTime.textContent=rd.time+" phút";
+  D.routePanel.classList.add("show"); renderSidebar();
+};
+
+function filterSubj(s){
+  D.chipWrap.querySelectorAll(".chip").forEach(c=>c.classList.toggle("on",c.dataset.s===s));
+  S.filtered=s==="all"?[...S.tutors]:S.tutors.filter(t=>t.subject.toLowerCase().includes(s.toLowerCase()));
+  if(S.classLoc) calcDists(); else{renderMarkers();renderSidebar();}
+}
+async function syncPos(id,lat,lng){
+  try{const r=await fetch(CFG.WRITE_API,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,lat,lng})});const j=await r.json();if(j.success)toast("✅ Cập nhật vị trí");}catch{}
+}
+
+// ── EVENTS ────────────────────────────────────────────
+D.inp.addEventListener("focus",()=>{if(!D.inp.value.trim())showHistory()});
+D.inp.addEventListener("input",e=>{
+  const v=e.target.value.trim();
+  D.btnClear.style.display=v?"block":"none";
+  hidePreview();
+  if(!v){showHistory();return}
+  doSearch(v);
+});
+D.inp.addEventListener("keydown",e=>{
+  if(e.key==="Escape"){hideSugg();D.inp.blur()}
+  if(e.key==="Enter"&&D.inp.value.trim().length>3){
+    // Enter trực tiếp → geocode và pick ngay kết quả đầu tiên
+    const cacheKey=removeDia(D.inp.value.toLowerCase()).replace(/\s+/g,"");
+    const cached=S.geocache[cacheKey];
+    if(cached&&cached.length){
+      const r=cached[0];
+      pickAddr(r.lat,r.lon,encodeURIComponent(r.display_name),encodeURIComponent(r.main),encodeURIComponent(r.sub));
+    }
+  }
+});
+
+// Paste thông minh: detect địa chỉ dài → smart preview ngay như Google Maps
+D.inp.addEventListener("paste",e=>{
+  setTimeout(()=>{
+    const v=D.inp.value.trim();
+    D.btnClear.style.display=v?"block":"none";
+    if(v.length>8){
+      hidePreview();
+      // Nếu có vẻ là địa chỉ đầy đủ (có số, có đường, có phường/quận) → smart preview
+      const looksLikeFullAddr = /\d/.test(v) && v.length > 12;
+      if(looksLikeFullAddr){
+        smartPasteAnalyze(v);
+      } else {
+        doSearch(v);
+      }
+    }
+  },50);
+});
+
+document.addEventListener("click",e=>{
+  if(!e.target.closest(".search-wrap")&&!e.target.closest("#addrPreview")){
+    hideSugg();hidePreview();
+  }
+});
+D.btnClear.addEventListener("click",()=>{
+  D.inp.value="";D.btnClear.style.display="none";hideSugg();hidePreview();
+  if(classMarker){map.removeLayer(classMarker);classMarker=null}
+  S.classLoc=null;
+  S.tutors.forEach(t=>{delete t._dist;delete t._time});
+  S.filtered.forEach(t=>{delete t._dist;delete t._time});
+  renderSidebar();
+});
+D.sortSel.addEventListener("change",renderSidebar);
+D.btnCloseRoute.addEventListener("click",()=>{
+  D.routePanel.classList.remove("show");
+  if(S.routeLayer){map.removeLayer(S.routeLayer);S.routeLayer=null}
+  if(S.routeDecoLayer){map.removeLayer(S.routeDecoLayer);S.routeDecoLayer=null}
+});
+D.btnLocate.addEventListener("click",()=>{
+  if(!navigator.geolocation){toast("Trình duyệt không hỗ trợ định vị");return}
+  navigator.geolocation.getCurrentPosition(
+    p=>window.pickAddr(p.coords.latitude,p.coords.longitude,
+      encodeURIComponent("Vị trí của bạn"),
+      encodeURIComponent("📍 Vị trí của bạn"),
+      encodeURIComponent("")),
+    ()=>toast("❌ Không lấy được vị trí")
+  );
+});
+D.btnEdit.addEventListener("click",()=>{
+  S.editMode=!S.editMode;D.btnEdit.classList.toggle("active",S.editMode);
+  renderMarkers();toast(S.editMode?"✏️ Kéo marker để cập nhật vị trí":"✏️ Chế độ kéo TẮT");
+});
+D.btnRefresh.addEventListener("click",()=>{S.tutors=[];S.filtered=[];loadTutors()});
+D.sbToggle.addEventListener("click",()=>{
+  D.sidebar.classList.toggle("collapsed");
+  D.sbToggle.textContent=D.sidebar.classList.contains("collapsed")?"›":"‹";
+  setTimeout(()=>map.invalidateSize(),320);
+});
+D.btnMob.addEventListener("click",()=>D.sidebar.classList.toggle("open"));
+window.callT=p=>{if(p)window.location.href="tel:"+p;else toast("Không có số điện thoại")};
+
+loadTutors();
+// ⚡ PRELOAD DATA (KHÔNG ẢNH HƯỞNG CODE CŨ)
+(function preloadData(){
+  setTimeout(() => {
+    loadCSVFast(CFG.CSV_URL);
+  }, 0);
+})();
+</script>
+</body>
+</html>
